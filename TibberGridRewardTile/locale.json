@@ -1,6 +1,7 @@
 {
   "translations": {
     "de": {
+      "TibberGridRewardTile": "NRG-Stack Tibber Grid Rewards Kachel",
       "This month": "Dieser Monat",
       "Total": "Gesamt",
       "No flex devices": "Keine Flex-Geräte",

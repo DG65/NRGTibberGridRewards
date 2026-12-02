@@ -39,6 +39,9 @@ class TibberGridReward extends IPSModule
     // Mindestabstand zwischen zwei gescheiterten Nachlade-Versuchen in GetPriceCurve()
     private const PRICE_RETRY_SECONDS = 60;
 
+    /** Grund des letzten fehlgeschlagenen HttpPost() ('' = keiner), nur für die laufende Anfrage. */
+    protected $lastHttpError = '';
+
     // Verbindung: erster Wartewert und Obergrenze beim Neuverbinden im Fehlerstatus (SUITE.md Nr. 27),
     // Wächter nach dem Verbindungsaufbau bzw. nach einem Neuverbinden, solange noch keine Nachricht kam.
     private const RECONNECT_FIRST_SECONDS = 5;
@@ -64,7 +67,7 @@ class TibberGridReward extends IPSModule
 
     // Formular-Konvention (SUITE.md "Einheitliche Formular-Optik") - NEWS_VERSION bei jedem
     // Release mit nutzerrelevanten Änderungen synchron zur library.json-Version halten.
-    private const NEWS_VERSION = '2.12.0';
+    private const NEWS_VERSION = '2.13.1';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-tibber-grid-rewards-grid-reward-signal-wallbox-ems-aufbereitung-fuer-ip-symcon/143996';
 
     // Verbund-Konvention "Über dieses Modul" (SUITE.md Punkt 5) - main trägt seit 2.9.3 den
@@ -247,6 +250,8 @@ class TibberGridReward extends IPSModule
         $this->RegisterAttributeString('PriceHomes', '');
         // Hash des Tokens, mit dem die Home-Liste geholt wurde – erkennt einen Token-Wechsel.
         $this->RegisterAttributeString('PriceHomesToken', '');
+        // Klartext, warum der letzte Abruf der Home-Liste nicht geklappt hat ('' = letzter Abruf in Ordnung).
+        $this->RegisterAttributeString('PriceHomesError', '');
         $this->RegisterAttributeString('PriceCache', '{}');
         // Zeitpunkt des letzten Nachlade-VERSUCHS (auch bei Fehlschlag) – drosselt GetPriceCurve().
         $this->RegisterAttributeInteger('PriceLastTry', 0);
@@ -451,6 +456,7 @@ class TibberGridReward extends IPSModule
             'type' => 'ExpansionPanel', 'name' => 'NewsPanel', 'expanded' => true,
             'caption' => '🆕  New in this version',
             'items' => [
+                ['type' => 'Label', 'caption' => '• 🔧 Price curve: if loading the home list fails, the form now says why (access token rejected, no connection, no home for this access) instead of only “no home found”. Spaces copied along with the access token are removed, and an existing list is kept.'],
                 ['type' => 'Label', 'caption' => '• 📈 Archiving: the module no longer enables archiving of the price by itself. The tick “Archive price history” is replaced by the button “📈 Enable archiving of the price” in the panel “Price curve” (Symcon store guideline: logging belongs to the user). Archiving that is already running is not affected.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Connection: if the connection to Tibber drops and stays in an error state, the module now reconnects by itself (5 s, 10 s, 20 s … up to 5 min). Before, it could stay disconnected until the next restart.'],
                 ['type' => 'Label', 'caption' => '• 🌍 New: the module now speaks German and English — the configuration form, the status texts and the tile follow the Symcon language.'],
@@ -801,6 +807,10 @@ class TibberGridReward extends IPSModule
     {
         $homes = $this->BuildPriceHomeOptions();
         $own = $this->ReadPropertyStringSafe('PriceHomeID');
+        $error = $this->ReadAttributeStringSafe('PriceHomesError');
+        if ($error !== '' && $this->GetPriceApiToken() !== '') {
+            return [sprintf($this->Translate('⚠️ Loading the home list failed: %s'), $error), false];
+        }
         if ($own !== '' && $own !== '0') {
             $name = $own;
             foreach ($homes as $h) {
@@ -1196,11 +1206,10 @@ class TibberGridReward extends IPSModule
         }
 
         // Home-Liste holen, wenn sie fehlt ODER der Token gewechselt hat (ein anderer Token kann
-        // andere Zuhause sehen; sonst bliebe stumm die alte Liste stehen).
-        $tokenHash = md5($token);
-        if ($this->ReadAttributeStringSafe('PriceHomes') === '' || $this->ReadAttributeStringSafe('PriceHomesToken') !== $tokenHash) {
+        // andere Zuhause sehen; sonst bliebe stumm die alte Liste stehen). FetchPriceHomes() merkt sich
+        // den Token nur bei Erfolg - nach einem Fehlschlag wird beim nächsten Übernehmen erneut versucht.
+        if ($this->ReadAttributeStringSafe('PriceHomes') === '' || $this->ReadAttributeStringSafe('PriceHomesToken') !== md5($token)) {
             $this->FetchPriceHomes();
-            $this->WriteAttributeString('PriceHomesToken', $tokenHash);
         }
 
         if ($this->EffectivePriceHomeId() === '0') {
@@ -1222,13 +1231,12 @@ class TibberGridReward extends IPSModule
         if ($this->GetPriceApiToken() === '') {
             return $this->Translate('⚠️ No access token (Personal Access Token) entered.');
         }
-        $this->FetchPriceHomes();
+        $error = $this->FetchPriceHomes();
         $this->ReloadForm();
-        $count = count($this->BuildPriceHomeOptions()) - 1;
-        if ($count <= 0) {
-            return $this->Translate('⚠️ No home found - check access token.');
+        if ($error !== '') {
+            return '⚠️ ' . $error;
         }
-        return sprintf($this->Translate('✅ %d home(s) found.'), $count);
+        return sprintf($this->Translate('✅ %d home(s) found.'), count($this->BuildPriceHomeOptions()) - 1);
     }
 
     /**
@@ -1242,25 +1250,66 @@ class TibberGridReward extends IPSModule
         return $this->Translate('✅ ApplyChanges() executed.');
     }
 
-    private function FetchPriceHomes(): void
+    /**
+     * Holt die Zuhause des Preis-Zugangs. Nur eine Antwort mit mindestens einem Zuhause ersetzt die
+     * gespeicherte Liste und merkt sich den Token. Bei Ablehnung, Verbindungsfehler, leerer oder
+     * unerwarteter Antwort bleibt eine zum selben Token gehörende Liste stehen (eine Liste eines
+     * ANDEREN Tokens wird verworfen, sie gehört nicht zu diesem Zugang). Der Grund steht in
+     * PriceHomesError.
+     *
+     * @return string '' bei Erfolg, sonst die Fehlermeldung in Klartext
+     */
+    private function FetchPriceHomes(): string
     {
         $token = $this->GetPriceApiToken();
         if ($token === '') {
-            return;
+            return '';
         }
         $body = json_encode(['query' => '{ viewer { homes { id appNickname address { address1 } } } }']);
         $result = $this->HttpPost(self::PRICE_GQL_URL, $body, true, $token);
-        if ($result === null) {
-            $this->SendDebug(__FUNCTION__, 'Abruf der Preis-Zuhause-Liste fehlgeschlagen', 0);
-            return;
+        $homes = is_array($result) ? ($result['data']['viewer']['homes'] ?? null) : null;
+
+        $error = '';
+        if (is_array($homes) && count($homes) > 0) {
+            $this->WriteAttributeString('PriceHomes', json_encode($result));
+            $this->WriteAttributeString('PriceHomesToken', md5($token));
+            $this->SendDebug(__FUNCTION__, json_encode($result), 0);
+        } else {
+            $this->SendDebug(__FUNCTION__, 'Abruf der Preis-Zuhause-Liste fehlgeschlagen: '
+                . ($result === null ? $this->lastHttpError : json_encode($result)), 0);
+            $error = $this->DescribePriceHomesFailure($result, $homes);
+            if ($this->ReadAttributeStringSafe('PriceHomesToken') !== md5($token)) {
+                $this->WriteAttributeString('PriceHomes', '');
+                $this->WriteAttributeString('PriceHomesToken', '');
+            }
         }
-        $this->WriteAttributeString('PriceHomes', json_encode($result));
-        $this->SendDebug(__FUNCTION__, json_encode($result), 0);
+        $this->WriteAttributeString('PriceHomesError', $error);
 
         // Das bereits geöffnete Formular direkt nachziehen: GetConfigurationForm() läuft nur beim
         // Öffnen, ohne diesen Push bliebe das Dropdown bis zum Schließen/Neuöffnen leer.
         $this->UpdateFormField('PriceHomeID', 'options', json_encode($this->BuildPriceHomeOptions()));
         $this->PushPriceHomeFieldState();
+        return $error;
+    }
+
+    /** Fehlermeldung in Klartext - unterscheidet abgelehnten Token, Verbindung, leere Liste, Sonstiges. */
+    private function DescribePriceHomesFailure(?array $result, $homes): string
+    {
+        if ($result === null) {
+            return sprintf($this->Translate('No connection to Tibber (%s).'), $this->lastHttpError !== '' ? $this->lastHttpError : '?');
+        }
+        $first = $result['errors'][0] ?? null;
+        if (is_array($first)) {
+            $message = substr((string) ($first['message'] ?? '?'), 0, 200);
+            if (($first['extensions']['code'] ?? '') === 'UNAUTHENTICATED') {
+                return sprintf($this->Translate('Tibber rejects the access token ("%s"). Please copy it again from developer.tibber.com (Personal Access Token, not the app password).'), $message);
+            }
+            return sprintf($this->Translate('Tibber reports an error: %s'), $message);
+        }
+        if (is_array($homes)) {
+            return $this->Translate('The access token is valid, but Tibber returns no home for it - it probably belongs to another Tibber account.');
+        }
+        return $this->Translate('Unexpected answer from Tibber.');
     }
 
     /** Timer-Callback: Preiskurve neu abfragen (alle 20 Minuten, siehe Create()). */
@@ -3062,7 +3111,11 @@ class TibberGridReward extends IPSModule
 
         $token = $this->ReadPropertyStringSafe('PriceApiToken');
         if ($token !== '') {
-            $this->WriteAttributeString('PriceApiTokenSecret', $token);
+            // Beim Einfügen mitkopierte Leerzeichen/Zeilenumbrüche entfernen; eine reine Leereingabe
+            // überschreibt den gespeicherten Zugangsschlüssel nicht.
+            if (trim($token) !== '') {
+                $this->WriteAttributeString('PriceApiTokenSecret', trim($token));
+            }
             IPS_SetProperty($this->InstanceID, 'PriceApiToken', '');
             $changed = true;
         }
@@ -3090,7 +3143,7 @@ class TibberGridReward extends IPSModule
      *  siehe GetPasswordSecret() - identisches Muster, hier live abgestürzt. */
     private function GetPriceApiToken(): string
     {
-        return (string) $this->ReadAttributeStringSafe('PriceApiTokenSecret');
+        return trim((string) $this->ReadAttributeStringSafe('PriceApiTokenSecret'));
     }
 
     /**
@@ -3489,8 +3542,9 @@ class TibberGridReward extends IPSModule
     /**
      * @return array|null dekodierte JSON-Antwort oder null bei Fehler
      */
-    private function HttpPost(string $url, string $body, bool $auth, ?string $token = null): ?array
+    protected function HttpPost(string $url, string $body, bool $auth, ?string $token = null): ?array
     {
+        $this->lastHttpError = '';
         $headers = ['Content-Type: application/json', 'Accept: application/json'];
         if ($auth) {
             $headers[] = 'Authorization: Bearer ' . ($token ?? $this->ReadAttributeStringSafe('JWT'));
@@ -3511,10 +3565,12 @@ class TibberGridReward extends IPSModule
         curl_close($ch);
 
         if ($resp === false) {
+            $this->lastHttpError = 'cURL: ' . $err;
             $this->SendDebug(__FUNCTION__, 'cURL-Fehler: ' . $err, 0);
             return null;
         }
         if ($code >= 400) {
+            $this->lastHttpError = 'HTTP ' . $code;
             $this->SendDebug(__FUNCTION__, 'HTTP ' . $code . ': ' . substr((string) $resp, 0, 500), 0);
             return null;
         }

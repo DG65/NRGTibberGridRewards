@@ -134,8 +134,8 @@ foreach ($modules as $m) {
             echo "  LEERE Übersetzung: " . mb_substr($en, 0, 80) . "\n";
             $errors++;
         }
-        // 3.
-        if (!isset($needed[$en])) {
+        // 3. Der Modulname übersetzt die Typ-Spalte der Konsole (SUITE.md "Typ-Spalte") - kein Code-Text.
+        if (!isset($needed[$en]) && $en !== $m) {
             echo "  ungenutzt (Warnung): " . mb_substr($en, 0, 80) . "\n";
             $warnings++;
         }

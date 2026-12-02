@@ -3,9 +3,9 @@
   "name": "NRG-Stack Tibber Grid Rewards",
   "author": "DG65",
   "url": "https://github.com/DG65/NRGTibberGridRewards",
-  "version": "2.13.0",
-  "build": 78,
-  "date": 1795169990,
+  "version": "2.13.1",
+  "build": 79,
+  "date": 1796239100,
   "compatibility": {
     "version": "9.0"
   }

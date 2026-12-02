@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.13.1
+
+- **Preiskurve: Laden der Zuhause-Liste sagt jetzt, woran es liegt** (Anwenderbericht aus dem
+  EMS-Forumsthread, 02.12.2026). Lehnt Tibber den Zugangsschlüssel ab, antwortet die API mit HTTP 200
+  und `errors` („invalid token“, `UNAUTHENTICATED`). Das Modul speicherte diese Antwort als Liste und
+  meldete nur „Kein Zuhause gefunden“. Jetzt:
+  - Meldung und Formularzeile unterscheiden abgelehnten Schlüssel (mit Tibbers Text), Verbindungs-
+    oder HTTP-Fehler, gültigen Schlüssel ohne Zuhause, anderen Fehler und unerwartete Antwort. Der
+    Grund steht im neuen Attribut `PriceHomesError`.
+  - Eine zum selben Schlüssel gehörende gute Liste bleibt bei einem Fehler stehen; eine Liste eines
+    anderen Schlüssels wird verworfen. Der Schlüssel gilt erst nach Erfolg als abgefragt, ein
+    erneutes Übernehmen versucht es also wieder.
+  - Beim Einfügen mitkopierte Leerzeichen und Zeilenumbrüche im Zugangsschlüssel werden entfernt;
+    eine reine Leereingabe überschreibt den gespeicherten Schlüssel nicht.
+- **Typ-Spalte:** Die `locale.json` beider Module trägt den lesbaren Modulnamen (SUITE.md „Typ-Spalte:
+  lesbarer Modulname über locale.json“); `module.json` bleibt unverändert.
+- Neuer Prüfstand `.tools/test-price-homes.php` (16 Prüfungen); `check-locale.php` kennt die
+  Modulnamen als gewollte Einträge.
+
 ## 2.13.0
 
 - **Verträge beschreiben sich selbst: neues Feld `contractType`** (SUITE.md „Fremdanbindung: Module
