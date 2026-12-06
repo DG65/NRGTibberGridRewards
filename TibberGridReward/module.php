@@ -55,7 +55,7 @@ class TibberGridReward extends IPSModule
     private const CONTRACT_ACTIVECONTROLS = '2.1'; // 1.0 deviceId immer 0 (int), 2.0 = echte Tibber-vehicleId/batteryId (string), 2.1 + contractType
     private const CONTRACT_SETVEHICLESETTING = '1.0';
     private const CONTRACT_DECOMPOSEPRICE = '1.0';
-    private const CONTRACT_FLEXDEVICES = '1.1'; // 1.0 Basis, 1.1 + contractType
+    private const CONTRACT_FLEXDEVICES = '1.2'; // 1.0 Basis, 1.1 + contractType, 1.2 + state/stateReason/updatedAt
 
     // Selbstbeschreibung der Verträge (SUITE.md "Fremdanbindung: Module anderer Autoren", 20.11.2026):
     // `contractType` benennt die Art der Quelle, damit Konsumenten (EMS) Verträge auch ohne Kenntnis
@@ -176,6 +176,8 @@ class TibberGridReward extends IPSModule
         $this->RegisterAttributeBoolean('EventActive', false);
         // Letzter ECHTER (nicht simulierter) Status – ermöglicht ein sauberes Beenden der Simulation
         $this->RegisterAttributeString('LastRealStatus', '{}');
+        // Zeitpunkt (Unix) des letzten echten Statusempfangs - Frischemarke `updatedAt` in GetFlexDevices() (0 = noch keiner)
+        $this->RegisterAttributeInteger('LastRealStatusAt', 0);
         // Seit-wann-Tracking je Flex-Gerät (Schlüssel "vehicle:<id>"/"battery:<id>") für
         // GetActiveControls(): Tibbers API liefert nur den Momentanzustand, kein "seit wann"-Feld.
         $this->RegisterAttributeString('FlexDeviceSince', '{}');
@@ -1035,6 +1037,7 @@ class TibberGridReward extends IPSModule
                 $status = $payload['payload']['data']['gridRewardStatus'] ?? null;
                 if (is_array($status)) {
                     $this->WriteAttributeString('LastRealStatus', json_encode($status));
+                    $this->WriteAttributeInteger('LastRealStatusAt', time());
                     $this->ProcessGridReward($status);
                 } else {
                     $this->SendDebug(__FUNCTION__, 'next ohne gridRewardStatus: ' . json_encode($payload), 0);
@@ -2216,10 +2219,15 @@ class TibberGridReward extends IPSModule
      * MigrationsHubs eigene Lehre (Match nie über den Namen). deviceId bleibt Tibbers interne
      * UUID, keine VIN, keine lokale Symcon-ID.
      *
-     * Rückgabe je bekanntem Gerät: ['contractVersion'=>'1.1', 'contractType'=>'flex', 'type'=>'vehicle'|'battery',
+     * Rückgabe je bekanntem Gerät: ['contractVersion'=>'1.2', 'contractType'=>'flex', 'type'=>'vehicle'|'battery',
      * 'deviceId'=>string, 'name'=>string, 'make'=>string, 'isPluggedIn'=>bool|null (nur vehicle),
      * 'isSmartChargingEnabled'=>bool|null (nur vehicle), 'isSmartModeEnabled'=>bool|null (nur
-     * battery)]. Bewusst Tibbers getrennte Felder je Geräteart übernommen statt zu einem
+     * battery), 'state'=>'available'|'unavailable'|'delivering'|'unknown' (Rohwert aus Tibbers
+     * Zustandstyp, seit 1.2), 'stateReason'=>string (Rohtext: kind bzw. reasons bzw. reason, seit 1.2),
+     * 'updatedAt'=>int (nur wenn bekannt: Unix-Zeitpunkt des letzten Statusempfangs, seit 1.2)].
+     * `state`/`stateReason` werden bewusst NICHT interpretiert (EMS-Absprache 06.12.2026: Tibber steuert
+     * die Batterie dauerhaft bei state 'available' und Smart-Modus an, GetActiveControls() bleibt dabei
+     * leer - die Folgerung zieht der Konsument). Bewusst Tibbers getrennte Felder je Geräteart übernommen statt zu einem
      * gemeinsamen Flag zusammengefasst - ob "Smart Charging" (Fahrzeug) und "Smart Mode"
      * (Batterie) dieselbe Bedeutung haben, ist an keiner echten Batterie verifiziert (siehe
      * GetActiveControls()-Dokumentation: noch nie ein echter GridRewardBattery-Eintrag gesehen).
@@ -2230,13 +2238,16 @@ class TibberGridReward extends IPSModule
         $status = json_decode($this->ReadAttributeStringSafe('LastRealStatus'), true);
         $devices = is_array($status['flexDevices'] ?? null) ? $status['flexDevices'] : [];
 
+        $updatedAt = $this->ReadAttributeIntegerSafe('LastRealStatusAt');
         $out = [];
         foreach ($devices as $d) {
             if (!is_array($d)) {
                 continue;
             }
             $isBattery = ($d['__typename'] ?? '') === 'GridRewardBattery';
-            $out[] = [
+            $deviceState = is_array($d['state'] ?? null) ? $d['state'] : [];
+            [, $stateReason] = $this->ParseState($deviceState);
+            $entry = [
                 'contractVersion'        => self::CONTRACT_FLEXDEVICES,
                 'contractType'           => self::CONTRACT_TYPE_FLEX,
                 'type'                   => $isBattery ? 'battery' : 'vehicle',
@@ -2246,9 +2257,30 @@ class TibberGridReward extends IPSModule
                 'isPluggedIn'            => $isBattery ? null : (bool) ($d['isPluggedIn'] ?? false),
                 'isSmartChargingEnabled' => $isBattery ? null : (bool) ($d['isSmartChargingEnabled'] ?? false),
                 'isSmartModeEnabled'     => $isBattery ? (bool) ($d['isSmartModeEnabled'] ?? false) : null,
+                'state'                  => $this->RawStateName($deviceState),
+                'stateReason'            => $stateReason,
             ];
+            if ($updatedAt > 0) {
+                $entry['updatedAt'] = $updatedAt;
+            }
+            $out[] = $entry;
         }
         return $out;
+    }
+
+    /** Rohwert des Tibber-Zustandstyps für den Vertrag (available|unavailable|delivering|unknown), nicht übersetzt. */
+    private function RawStateName(array $state): string
+    {
+        switch ($state['__typename'] ?? '') {
+            case 'GridRewardAvailable':
+                return 'available';
+            case 'GridRewardUnavailable':
+                return 'unavailable';
+            case 'GridRewardDelivering':
+                return 'delivering';
+            default:
+                return 'unknown';
+        }
     }
 
     /**

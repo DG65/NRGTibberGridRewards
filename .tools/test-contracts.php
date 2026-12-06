@@ -85,10 +85,27 @@ $status = ['flexDevices' => [
         'state' => ['__typename' => 'GridRewardAvailable', 'kind' => 'x']],
 ]];
 $S['attrs']['LastRealStatus'] = json_encode($status);
+$S['attrs']['LastRealStatusAt'] = time() - 30;
 $flex = $m->GetFlexDevices();
-expect('Flex-Geräte: zwei Einträge, contractType = flex in jedem, Version 1.1', count($flex) === 2
-    && count(array_filter($flex, fn($e) => ($e['contractType'] ?? '') === 'flex' && ($e['contractVersion'] ?? '') === '1.1')) === 2);
+expect('Flex-Geräte: zwei Einträge, contractType = flex in jedem, Version 1.2 (Major 1 unverändert)', count($flex) === 2
+    && count(array_filter($flex, fn($e) => ($e['contractType'] ?? '') === 'flex' && ($e['contractVersion'] ?? '') === '1.2' && major($e['contractVersion']) === '1')) === 2);
 expect('Flex-Geräte: Feld type (vehicle|battery) bleibt daneben unverändert', $flex[0]['type'] === 'vehicle' && $flex[1]['type'] === 'battery' && $flex[0]['deviceId'] === 'v-1');
+expect('Flex-Geräte: bestehende Batterie-Felder unverändert (make, isSmartModeEnabled bool)', $flex[1]['make'] === 'X' && $flex[1]['isSmartModeEnabled'] === false && $flex[0]['isSmartModeEnabled'] === null);
+expect('Flex-Geräte: state als Rohwert je Eintrag (delivering / available)', $flex[0]['state'] === 'delivering' && $flex[1]['state'] === 'available', json_encode([$flex[0]['state'], $flex[1]['state']]));
+expect('Flex-Geräte: stateReason als Rohtext (reason / kind)', $flex[0]['stateReason'] === 'excess' && $flex[1]['stateReason'] === 'x');
+expect('Flex-Geräte: updatedAt = Zeitpunkt des letzten Statusempfangs in jedem Eintrag', count(array_filter($flex, fn($e) => ($e['updatedAt'] ?? 0) === $S['attrs']['LastRealStatusAt'])) === 2);
+$S['attrs']['LastRealStatus'] = json_encode(['flexDevices' => [
+    ['__typename' => 'GridRewardBattery', 'batteryId' => 'b-2', 'shortName' => 'GoodWe', 'make' => 'Tibber Edge', 'isSmartModeEnabled' => true,
+        'state' => ['__typename' => 'GridRewardUnavailable', 'reasons' => ['a', 'b']]],
+    ['__typename' => 'GridRewardBattery', 'batteryId' => 'b-3', 'shortName' => 'Neu', 'make' => 'X', 'state' => ['__typename' => 'GridRewardSomethingNew']],
+]]);
+$flex2 = $m->GetFlexDevices();
+expect('Flex-Geräte: Unavailable -> Rohwert unavailable, reasons als Text', $flex2[0]['state'] === 'unavailable' && $flex2[0]['stateReason'] === 'a, b' && $flex2[0]['isSmartModeEnabled'] === true, json_encode($flex2[0]));
+expect('Flex-Geräte: unbekannter Zustandstyp -> unknown, kein Absturz', $flex2[1]['state'] === 'unknown' && $flex2[1]['stateReason'] === '');
+$S['attrs']['LastRealStatusAt'] = 0;
+expect('Flex-Geräte: ohne bekannten Statusempfang bleibt updatedAt weg (nichts erfunden)', !array_key_exists('updatedAt', $m->GetFlexDevices()[0]));
+$S['attrs']['LastRealStatusAt'] = time() - 30;
+$S['attrs']['LastRealStatus'] = json_encode($status);
 $act = $m->GetActiveControls();
 expect('Aktive Steuerung: nur das gerade liefernde Gerät, contractType = flex, Version 2.1 (Major 2 unverändert)', count($act) === 1
     && ($act[0]['contractType'] ?? '') === 'flex' && ($act[0]['contractVersion'] ?? '') === '2.1' && major($act[0]['contractVersion']) === '2', json_encode($act));

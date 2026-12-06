@@ -445,7 +445,12 @@ nichts auf fremde Geräte. Anleitung für andere Preismodule: `EIGENES_PREISMODU
   Regel wie `GetPriceCurve`) — **"2.1"** (1.0 `deviceId` immer `0`/int, 2.0 seit 2.8.5 = echte
   Tibber-`vehicleId`/`batteryId` als string; Bruch, da Typ UND Bedeutung sich ändern; 2.1 seit 2.13.0
   + `contractType`).
-- `GetFlexDevices` (seit 2.10.0) = **1.1** (1.0 Basis, 1.1 + `contractType`), je Eintrag.
+- `GetFlexDevices` (seit 2.10.0) = **1.2** (1.0 Basis, 1.1 + `contractType`, 1.2 seit 2.14.0 +
+  `state` (Rohwert `available`|`unavailable`|`delivering`|`unknown`), `stateReason` (Rohtext) und
+  optional `updatedAt` (Unix, letzter Statusempfang)), je Eintrag. Bewusst ohne Interpretation:
+  Dass Tibber eine Batterie dauerhaft steuert (Zustand `available` + `isSmartModeEnabled`, bei leerem
+  `GetActiveControls()`), folgert der Konsument. Kein `SetBatterySmartMode`, solange keine Mutation per
+  App-Mitschnitt belegt ist.
 - `SetVehicleSetting` (seit 2.8.0) trägt `contractVersion` = **"1.0"**, Top-Level-Feld (Map-Rückgabe,
   gleiche Regel wie `GetTariffConfig`).
 - `DecomposePrice` (seit 2.8.4) trägt `contractVersion` = **"1.0"**, Top-Level-Feld (Map-Rückgabe).

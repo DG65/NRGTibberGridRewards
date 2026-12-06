@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.14.0
+
+- **`TIBBERGR_GetFlexDevices` 1.1 → 1.2: Zustand je Gerät, rein additiv** (Auftrag „Rückfallebene,
+  wenn Tibber den Hausakku steuert“, EMS-Sitzung 05./06.12.2026, Feldnamen mit EMS abgestimmt). Anlass:
+  Tibber steuert den GoodWe-Speicher seit 05.12. dauerhaft (Zustand `available`, Smart-Modus an), ohne
+  dass `GetActiveControls()` etwas liefert - der Eintrag dort bedeutet bewusst „liefert jetzt“. Neu je
+  Eintrag, ohne Interpretation:
+  - `state`: Rohwert des Tibber-Zustandstyps, `available` | `unavailable` | `delivering` | `unknown`.
+  - `stateReason`: Rohtext (`kind`, `reasons` kommagetrennt bzw. `reason`).
+  - `updatedAt` (optional): Unix-Zeitpunkt des letzten echten Statusempfangs (Frischemarke, neues
+    Attribut `LastRealStatusAt`); fehlt, wenn noch kein Status empfangen wurde.
+  `isSmartModeEnabled` und `make` gab es schon und bleiben unverändert. `GetActiveControls()` ist
+  unverändert.
+- **Nicht enthalten:** Eine Funktion zum Umschalten des Batterie-Smart-Modus. Sie ist nicht belegt (die
+  öffentliche Schema-Referenz kennt keine Batterie-Mutation, die Data API ist rein lesend, die
+  Schema-Abfrage der App-Schnittstelle ist abgeschaltet); sie bräuchte einen Netzwerk-Mitschnitt der
+  Tibber-App.
+- `.tools/test-contracts.php` um die neuen Felder erweitert (24 Prüfungen).
+
 ## 2.13.1
 
 - **Preiskurve: Laden der Zuhause-Liste sagt jetzt, woran es liegt** (Anwenderbericht aus dem
