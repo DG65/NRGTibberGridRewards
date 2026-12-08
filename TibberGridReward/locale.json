@@ -2,6 +2,9 @@
   "translations": {
     "de": {
       "Please select": "Bitte wählen",
+      "Quarter-hourly prices could not be loaded from Tibber - existing quarter-hourly values are kept, hourly values only fill days without data. It is tried again at the next fetch.": "Viertelstundenpreise konnten nicht bei Tibber geladen werden - vorhandene Viertelstunden bleiben, Stundenwerte füllen nur Tage ohne Daten. Beim nächsten Abruf wird erneut versucht.",
+      "Quarter-hourly prices are available again.": "Viertelstundenpreise sind wieder verfügbar.",
+      "• 🔧 Price curve: with “Automatic”, a brief outage of the quarter-hourly query no longer replaces the quarter-hourly curve with hourly values.": "• 🔧 Preiskurve: Bei „Automatisch“ ersetzt ein kurzer Aussetzer der Viertelstunden-Abfrage die Viertelstundenkurve nicht mehr durch Stundenwerte.",
       "Grid Reward active": "Grid Reward aktiv",
       "Status": "Status",
       "Status detail": "Status-Detail",

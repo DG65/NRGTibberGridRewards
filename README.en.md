@@ -3,7 +3,7 @@
 # TibberGridRewards for Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Module Version](https://img.shields.io/badge/Module_Version-2.14.0-blue)
+![Module Version](https://img.shields.io/badge/Module_Version-2.14.1-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -378,7 +378,9 @@ the current slot for a quick look, without having to call the function.
 **Price resolution (hourly / quarter-hourly):** Tibber has billed quarter-hourly in Germany since 1 October 2025,
 but delivers the 15-minute prices via the API only on explicit request. The “Price resolution” setting
 defaults to **Automatic**: the module requests the finer quarter-hour prices and falls back to hourly values if
-the tariff does not provide 15-minute prices (older or foreign tariffs). This is not cosmetic – the hourly value
+the tariff does not provide 15-minute prices (older or foreign tariffs). If quarter hours are already there and the
+query only fails temporarily, they are kept; hourly values then only fill days without data, and a warning is
+written to the log (since 2.14.1). This is not cosmetic – the hourly value
 is an average over the four quarter hours and can differ from the actually billed quarter-hour price
 by more than 1 ct/kWh. If you are billed hourly, you can set the resolution to “Force hourly”; however, that is not necessary, “Automatic” does the right thing in both cases. The slot width
 is available in the `GetPriceCurve()` contract via `start`/`end` – consumers must therefore **never** assume

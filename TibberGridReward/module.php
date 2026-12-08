@@ -67,7 +67,7 @@ class TibberGridReward extends IPSModule
 
     // Formular-Konvention (SUITE.md "Einheitliche Formular-Optik") - NEWS_VERSION bei jedem
     // Release mit nutzerrelevanten Änderungen synchron zur library.json-Version halten.
-    private const NEWS_VERSION = '2.13.1';
+    private const NEWS_VERSION = '2.14.1';
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-tibber-grid-rewards-grid-reward-signal-wallbox-ems-aufbereitung-fuer-ip-symcon/143996';
 
     // Verbund-Konvention "Über dieses Modul" (SUITE.md Punkt 5) - main trägt seit 2.9.3 den
@@ -257,6 +257,8 @@ class TibberGridReward extends IPSModule
         $this->RegisterAttributeString('PriceCache', '{}');
         // Zeitpunkt des letzten Nachlade-VERSUCHS (auch bei Fehlschlag) – drosselt GetPriceCurve().
         $this->RegisterAttributeInteger('PriceLastTry', 0);
+        // true, solange 'auto' wegen fehlender Viertelstunden ausweicht - für genau eine Warnung je Aussetzer
+        $this->RegisterAttributeBoolean('PriceFallbackActive', false);
 
         $this->RegisterMessage(0, IPS_KERNELMESSAGE);
 
@@ -458,6 +460,7 @@ class TibberGridReward extends IPSModule
             'type' => 'ExpansionPanel', 'name' => 'NewsPanel', 'expanded' => true,
             'caption' => '🆕  New in this version',
             'items' => [
+                ['type' => 'Label', 'caption' => '• 🔧 Price curve: with “Automatic”, a brief outage of the quarter-hourly query no longer replaces the quarter-hourly curve with hourly values.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Price curve: if loading the home list fails, the form now says why (access token rejected, no connection, no home for this access) instead of only “no home found”. Spaces copied along with the access token are removed, and an existing list is kept.'],
                 ['type' => 'Label', 'caption' => '• 📈 Archiving: the module no longer enables archiving of the price by itself. The tick “Archive price history” is replaced by the button “📈 Enable archiving of the price” in the panel “Price curve” (Symcon store guideline: logging belongs to the user). Archiving that is already running is not affected.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Connection: if the connection to Tibber drops and stays in an error state, the module now reconnects by itself (5 s, 10 s, 20 s … up to 5 min). Before, it could stay disconnected until the next restart.'],
@@ -1449,6 +1452,7 @@ class TibberGridReward extends IPSModule
 
         $slots = [];
         $usedResolution = '';
+        $fallback = false; // 'auto': Viertelstunden nicht bekommen, Stundenabfrage genommen
         foreach ($attempts as $resolution) {
             $priceInfo = $this->QueryPriceInfo($token, $homeId, $resolution);
             if ($priceInfo === null) {
@@ -1460,6 +1464,7 @@ class TibberGridReward extends IPSModule
             if (count($candidate) > 0) {
                 $slots = $candidate;
                 $usedResolution = ($resolution === '') ? 'stündlich' : 'viertelstündlich';
+                $fallback = ($pref !== 'hourly' && $resolution === '');
                 break;
             }
         }
@@ -1469,13 +1474,69 @@ class TibberGridReward extends IPSModule
             return false;
         }
 
-        $this->WriteAttributeString('PriceCache', json_encode(['fetchedAt' => time(), 'slots' => $slots]));
-        $this->SendDebug(__FUNCTION__, count($slots) . ' Preis-Slots zwischengespeichert (' . $usedResolution . ')', 0);
+        $keepCache = false;
+        if ($fallback) {
+            // Ein kurzer Aussetzer der Viertelstunden-Abfrage darf eine vorhandene Viertelstundenkurve
+            // nicht durch Stundenwerte ersetzen (Live-Fall 08.12.2026, 00:02 Uhr).
+            [$slots, $keptDays, $added] = $this->MergeHourlyFallback($slots, $this->GetCachedPriceSlots());
+            if ($keptDays > 0 && !$this->ReadAttributeBooleanSafe('PriceFallbackActive')) {
+                $this->LogMessage($this->Translate('Quarter-hourly prices could not be loaded from Tibber - existing quarter-hourly values are kept, hourly values only fill days without data. It is tried again at the next fetch.'), KL_WARNING);
+                $this->WriteAttributeBoolean('PriceFallbackActive', true);
+            }
+            $keepCache = !$added; // nichts Neues: Cache samt Abrufzeitpunkt unverändert lassen
+        } elseif ($usedResolution === 'viertelstündlich' && $this->ReadAttributeBooleanSafe('PriceFallbackActive')) {
+            $this->LogMessage($this->Translate('Quarter-hourly prices are available again.'), KL_MESSAGE);
+            $this->WriteAttributeBoolean('PriceFallbackActive', false);
+        }
+
+        if ($keepCache) {
+            $this->SendDebug(__FUNCTION__, 'Viertelstundenpreise fehlen - vorhandene Kurve bleibt unverändert', 0);
+        } else {
+            $this->WriteAttributeString('PriceCache', json_encode(['fetchedAt' => time(), 'slots' => $slots]));
+            $this->SendDebug(__FUNCTION__, count($slots) . ' Preis-Slots zwischengespeichert (' . $usedResolution . ')', 0);
+        }
 
         // Aktuellen Slot sofort übernehmen und den Takt auf den nächsten Slot-Wechsel setzen.
         $this->ApplyCurrentPriceSlot();
         $this->ScheduleNextPriceTick();
         return true;
+    }
+
+    /**
+     * Mischt die stündliche Ausweichantwort mit der vorhandenen Kurve, tageweise: Ein Tag ab heute, für
+     * den der Cache schon Viertelstunden hat, behält diese; Stundenwerte füllen nur Tage ohne
+     * Viertelstunden. Zurückliegende Tage des Caches werden verworfen.
+     *
+     * @return array{0:array,1:int,2:bool} [Slots aufsteigend, Anzahl behaltener Tage, kam etwas Neues dazu]
+     */
+    private function MergeHourlyFallback(array $hourly, array $cached): array
+    {
+        $today = date('Y-m-d');
+        $quarterDays = [];
+        foreach ($cached as $slot) {
+            $day = date('Y-m-d', (int) $slot['start']);
+            if ($day >= $today && ((int) $slot['end'] - (int) $slot['start']) < 3600) {
+                $quarterDays[$day] = true;
+            }
+        }
+
+        $merged = array_values(array_filter($cached, fn ($s) => isset($quarterDays[date('Y-m-d', (int) $s['start'])])));
+        $known = [];
+        foreach ($cached as $slot) {
+            $known[date('Y-m-d', (int) $slot['start'])] = true;
+        }
+        $added = false;
+        foreach ($hourly as $slot) {
+            $day = date('Y-m-d', (int) $slot['start']);
+            if (isset($quarterDays[$day])) {
+                continue;
+            }
+            $merged[] = $slot;
+            $added = $added || !isset($known[$day]);
+        }
+        usort($merged, fn ($a, $b) => (int) $a['start'] <=> (int) $b['start']);
+        // Ohne jede Viertelstunde im Cache (z. B. reiner Stundentarif) gilt die Antwort wie bisher als neu.
+        return [$merged, count($quarterDays), $added || count($quarterDays) === 0];
     }
 
     /**

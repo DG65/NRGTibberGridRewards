@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.14.1
+
+- **Preiskurve: Ein kurzer Aussetzer macht aus Viertelstunden keine Stunden mehr** (Live-Fall
+  08.12.2026, gemeldet von der EMS-Sitzung). Bei `PriceResolution = auto` fragt das Modul zuerst
+  viertelstündlich; scheiterte diese Abfrage um 00:02 Uhr einmal, überschrieb die stündliche
+  Ausweichantwort die vorhandene Viertelstundenkurve mit 24 Stundenwerten.
+  - Tage ab heute, für die schon Viertelstunden gespeichert sind, bleiben unverändert; Stundenwerte
+    füllen nur Tage ohne Viertelstunden. Kommt nichts Neues hinzu, bleiben Cache und Abrufzeitpunkt
+    (`updatedAt`) unverändert, die Daten werden also nicht als frisch ausgegeben.
+  - Eine Warnung im Protokoll je Aussetzer, eine Meldung, sobald die Viertelstunden wieder da sind
+    (neues Attribut `PriceFallbackActive`). Reine Stundentarife verhalten sich wie bisher, ohne Warnung.
+  - Die erzwungenen Auflösungen („viertelstündlich“/„stündlich“) sind unverändert.
+- Neuer Prüfstand `.tools/test-price-resolution.php` (13 Prüfungen; gegen den Stand 2.14.0 schlagen
+  7 an).
+
 ## 2.14.0
 
 - **`TIBBERGR_GetFlexDevices` 1.1 → 1.2: Zustand je Gerät, rein additiv** (Auftrag „Rückfallebene,
