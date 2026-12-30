@@ -5,6 +5,7 @@ declare(strict_types=1);
 // Anbindungen weiterer Stromanbieter (seit 2.15.0): reine Klassen ohne Symcon-Abhängigkeit, im Ordner libs
 require_once __DIR__ . '/../libs/OctopusDE.php';
 require_once __DIR__ . '/../libs/OstromDE.php';
+require_once __DIR__ . '/../libs/SetupAssistant.php';
 
 /**
  * TibberGridReward
@@ -24,6 +25,8 @@ require_once __DIR__ . '/../libs/OstromDE.php';
  */
 class TibberGridReward extends IPSModule
 {
+    use TibberSetupAssistant; // Einrichtungsassistent und Anmeldefenster (seit 2.16.0)
+
     // IPS-WebSocket-Client (I/O), wird als Parent benötigt
     private const WS_CLIENT_MODULE = '{D68FD31F-0E90-7019-F16C-1949BD3079EF}';
     // DataID für SendDataToParent an den WebSocket-Client
@@ -71,15 +74,15 @@ class TibberGridReward extends IPSModule
 
     // Formular-Konvention (SUITE.md "Einheitliche Formular-Optik") - NEWS_VERSION bei jedem
     // Release mit nutzerrelevanten Änderungen synchron zur library.json-Version halten.
-    private const NEWS_VERSION = '2.15.0';
+    private const NEWS_VERSION = '2.16.0';
 
     // Stromanbieter (seit 2.15.0). 'tibber' ist der bisherige Betrieb und bleibt die Voreinstellung.
     private const PROVIDERS = ['tibber', 'octopus', 'ostrom'];
     // Intelligent Octopus: geplante Ladeabschnitte alle 5 Minuten abfragen (Preise: alle 20 Minuten)
     private const PROVIDER_DISPATCH_MS = 300000;
     // Elemente des Formulars, die nur für Tibber gelten (Grid Rewards, Tarifzerlegung, Zugangsschlüssel)
-    private const TIBBER_ONLY_ELEMENTS = ['Active', 'Email', 'Password', 'Home_ID', 'PanelTariff', 'PanelWallbox', 'PanelRules', 'PanelSim',
-        'PriceTokenIntro', 'PriceApiToken', 'PriceHomeStatus', 'PriceHomeID', 'PriceReloadButton', 'TileHint', 'BtnReloadHomes'];
+    private const TIBBER_ONLY_ELEMENTS = ['Active', 'Email', 'AppStatus', 'AppLoginRow', 'Home_ID', 'PanelTariff', 'PanelWallbox', 'PanelRules', 'PanelSim',
+        'PriceTokenIntro', 'TokenStatus', 'TokenRow', 'PriceHomeStatus','PriceHomeID', 'PriceReloadButton', 'TileHint', 'BtnReloadHomes'];
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-tibber-grid-rewards-grid-reward-signal-wallbox-ems-aufbereitung-fuer-ip-symcon/143996';
 
     // Verbund-Konvention "Über dieses Modul" (SUITE.md Punkt 5) - main trägt seit 2.9.3 den
@@ -137,6 +140,13 @@ class TibberGridReward extends IPSModule
         // JWT-Refresh wiederholt gebraucht, nicht nur einmalig.
         $this->RegisterPropertyString('Password', '');
         $this->RegisterAttributeString('PasswordSecret', '');
+        // Entwurf des Einrichtungsassistenten bzw. eines Anmeldefensters (bis "Übernehmen"), siehe libs/SetupAssistant.php
+        $this->RegisterAttributeString('AssistantDraft', '{}');
+        // Assistent einmal mit "OK" abgeschlossen: dann öffnet er sich nicht mehr von selbst
+        $this->RegisterAttributeBoolean('AssistantDone', false);
+        // Prüfsummen der zuletzt übernommenen Alt-Eigenschaften Password/PriceApiToken
+        $this->RegisterAttributeString('PasswordPropHash', '');
+        $this->RegisterAttributeString('TokenPropHash', '');
         $this->RegisterPropertyString('Home_ID', '0');
 
         // Wallbox-Wirkleistung aggregieren
@@ -374,13 +384,10 @@ class TibberGridReward extends IPSModule
         // Standard-Darstellung erzwingen (räumt evtl. aus 1.1.0 verbliebenen HTML-SDK-Typ auf)
         $this->SetVisualizationType(0);
 
-        // Zugangsdaten aus dem Formular sofort ins Attribut übernehmen und die Property wieder leeren
-        // (Verbund-Konvention Zugangsdaten: PasswordTextBox dient nur der einmaligen Eingabe, dauerhaft
-        // gespeichert wird nur das - nicht formularsichtbare - Attribut). Läuft bei JEDEM Aufruf, nicht
-        // nur einmalig: greift erneut, sobald der Nutzer ein neues Passwort/Token einträgt.
-        if ($this->MigrateCredentialsToAttributes()) {
-            return;
-        }
+        // Alt-Eigenschaften (Password/PriceApiToken) in die Attribute übernehmen, ohne sie zu verändern, und
+        // die Zugangsdaten aus dem Assistenten bzw. Anmeldefenster übernehmen, wenn sie zu den Einstellungen passen.
+        $this->AdoptCredentialProperties();
+        $this->AssistantAdopt();
 
         // Einmalige Migrationen (lösen bei Bedarf selbst ein erneutes ApplyChanges aus – dann hier
         // abbrechen): zuerst die sehr alten EMS-Felder (bis 1.15.x) nach "Automations", danach das
@@ -392,6 +399,15 @@ class TibberGridReward extends IPSModule
             return;
         }
 
+        $this->ApplyRuntime();
+    }
+
+    /**
+     * Bringt Variablen, Timer, Status und Verbindungen auf den Stand der Einstellungen und Zugangsdaten.
+     * Aufgerufen aus ApplyChanges() und nach einer Anmeldung im Formular (dann ohne ApplyChanges, SUITE.md 9l).
+     */
+    private function ApplyRuntime(): void
+    {
         $this->RegisterProfiles();
 
         // Preiskurve (offizielle API) – bewusst UNABHÄNGIG vom Grid-Rewards-Teil unten: läuft auch,
@@ -507,6 +523,7 @@ class TibberGridReward extends IPSModule
             'type' => 'ExpansionPanel', 'name' => 'NewsPanel', 'expanded' => true,
             'caption' => '🆕  New in this version',
             'items' => [
+                ['type' => 'Label', 'caption' => '• 🧙 New: a setup assistant (from Symcon 9.1) guides you through provider, sign-in and home. It opens by itself for a new instance, otherwise with the button “Setup assistant”. Tibber password and access token are now entered in sign-in windows instead of form fields; stored access data is kept.'],
                 ['type' => 'Label', 'caption' => '• 🆕 New: more electricity providers. Besides Tibber the module now reads the price curve of Octopus Energy Germany and Ostrom (both still in beta - please report what you observe). Octopus also reports the planned charging periods of Intelligent Octopus. Choose the provider at the top of the form; Grid Rewards, price breakdown, wallbox and rules remain Tibber-only. The module is now called “NRG-Stack Electricity Provider”; existing Tibber instances keep working unchanged.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Price curve: with “Automatic”, a brief outage of the quarter-hourly query no longer replaces the quarter-hourly curve with hourly values.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Price curve: if loading the home list fails, the form now says why (access token rejected, no connection, no home for this access) instead of only “no home found”. Spaces copied along with the access token are removed, and an existing list is kept.'],
@@ -724,6 +741,34 @@ class TibberGridReward extends IPSModule
             $fachElements,
             [$layoutPanel, $this->ForumHint(), $this->LicenseHint()]
         )));
+
+        // Anmeldefenster: Statuszeilen und vorbelegte E-Mail-Adresse
+        $appStatus = $this->AppStatusText();
+        $this->ReplaceFormElements($form['elements'], ['AppStatus'], function (array &$el) use ($appStatus) {
+            $el['caption'] = $appStatus;
+        });
+        $tokenStatus = $this->TokenStatusText();
+        $this->ReplaceFormElements($form['elements'], ['TokenStatus'], function (array &$el) use ($tokenStatus) {
+            $el['caption'] = $tokenStatus;
+        });
+        $email = $this->ReadPropertyStringSafe('Email');
+        foreach ($form['elements'] as &$row) {
+            if (($row['name'] ?? '') === 'AppLoginRow') {
+                $row['items'][0]['popup']['items'][1]['value'] = $email;
+            }
+        }
+        unset($row);
+
+        // Einrichtungsassistent (ab Symcon 9.1): Knopf vor der Anbieterwahl, Popup am Ende
+        if ($this->AssistantAvailable()) {
+            foreach ($form['elements'] as $i => $el) {
+                if (($el['name'] ?? '') === 'Provider') {
+                    array_splice($form['elements'], $i, 0, [['type' => 'Button', 'caption' => $this->Translate('🧙 Setup assistant'), 'onClick' => 'TIBBERGR_AssistantOpen($id);']]);
+                    break;
+                }
+            }
+            $form['elements'][] = $this->AssistantForm();
+        }
 
         // Home-Dropdowns dynamisch füllen (Grid Rewards über die App-API, Preis-Zuhause über die
         // offizielle API - ein Personal Access Token kann andere/mehr Homes sehen als der App-Login).
@@ -1336,23 +1381,13 @@ class TibberGridReward extends IPSModule
         if ($token === '') {
             return '';
         }
-        $body = json_encode(['query' => '{ viewer { homes { id appNickname address { address1 } } } }']);
-        $result = $this->HttpPost(self::PRICE_GQL_URL, $body, true, $token);
-        $homes = is_array($result) ? ($result['data']['viewer']['homes'] ?? null) : null;
-
-        $error = '';
-        if (is_array($homes) && count($homes) > 0) {
+        [$result, $error] = $this->QueryPriceHomes($token);
+        if ($error === '') {
             $this->WriteAttributeString('PriceHomes', json_encode($result));
             $this->WriteAttributeString('PriceHomesToken', md5($token));
-            $this->SendDebug(__FUNCTION__, json_encode($result), 0);
-        } else {
-            $this->SendDebug(__FUNCTION__, 'Abruf der Preis-Zuhause-Liste fehlgeschlagen: '
-                . ($result === null ? $this->lastHttpError : json_encode($result)), 0);
-            $error = $this->DescribePriceHomesFailure($result, $homes);
-            if ($this->ReadAttributeStringSafe('PriceHomesToken') !== md5($token)) {
-                $this->WriteAttributeString('PriceHomes', '');
-                $this->WriteAttributeString('PriceHomesToken', '');
-            }
+        } elseif ($this->ReadAttributeStringSafe('PriceHomesToken') !== md5($token)) {
+            $this->WriteAttributeString('PriceHomes', '');
+            $this->WriteAttributeString('PriceHomesToken', '');
         }
         $this->WriteAttributeString('PriceHomesError', $error);
 
@@ -1361,6 +1396,25 @@ class TibberGridReward extends IPSModule
         $this->UpdateFormField('PriceHomeID', 'options', json_encode($this->BuildPriceHomeOptions()));
         $this->PushPriceHomeFieldState();
         return $error;
+    }
+
+    /**
+     * Fragt die Zuhause eines Zugangsschlüssels ab, ohne etwas zu speichern.
+     *
+     * @return array{0:?array,1:string} [Antwort, Fehlermeldung in Klartext; '' = mindestens ein Zuhause]
+     */
+    private function QueryPriceHomes(string $token): array
+    {
+        $body = json_encode(['query' => '{ viewer { homes { id appNickname address { address1 } } } }']);
+        $result = $this->HttpPost(self::PRICE_GQL_URL, $body, true, $token);
+        $homes = is_array($result) ? ($result['data']['viewer']['homes'] ?? null) : null;
+        if (is_array($homes) && count($homes) > 0) {
+            $this->SendDebug(__FUNCTION__, json_encode($result), 0);
+            return [$result, ''];
+        }
+        $this->SendDebug(__FUNCTION__, 'Abruf der Preis-Zuhause-Liste fehlgeschlagen: '
+            . ($result === null ? $this->lastHttpError : json_encode($result)), 0);
+        return [$result, $this->DescribePriceHomesFailure($result, $homes)];
     }
 
     /** Fehlermeldung in Klartext - unterscheidet abgelehnten Token, Verbindung, leere Liste, Sonstiges. */
@@ -3325,45 +3379,29 @@ class TibberGridReward extends IPSModule
     }
 
     /**
-     * Übernimmt eingetragene Zugangsdaten aus den (formularsichtbaren) Properties in die
-     * (nicht formularsichtbaren) Attribute und leert die Properties wieder - Verbund-Konvention
-     * Zugangsdaten: PasswordTextBox dient nur der einmaligen Eingabe, dauerhaft gespeichert wird nur
-     * das Attribut. Läuft bei JEDEM ApplyChanges (kein Einmal-Flag): Ist die Property leer, passiert
-     * nichts - erst ein neu eingetragener Wert (Ersteinrichtung oder Rotation) löst die Übernahme aus.
-     *
-     * @return bool true, wenn etwas übernommen wurde (Aufrufer sollte danach return; da ApplyChanges
-     *              erneut angestoßen wird)
+     * Zugangsdaten stehen nur in Attributen. Die früheren Formularfelder gibt es nicht mehr; die Eigenschaften
+     * Password/PriceApiToken bleiben registriert (kein Bruch, z. B. für eigene Skripte). Ein neuer Wert dort wird
+     * einmal übernommen. Die Eigenschaft wird nicht mehr geleert (kein IPS_SetProperty/IPS_ApplyChanges auf die
+     * eigene Instanz, SUITE.md 9l); die Prüfsumme verhindert, dass ein alter Wert eine spätere Anmeldung überschreibt.
      */
-    private function MigrateCredentialsToAttributes(): bool
+    private function AdoptCredentialProperties(): void
     {
-        $changed = false;
-
         $password = $this->ReadPropertyStringSafe('Password');
-        if ($password !== '') {
+        if ($password !== '' && md5($password) !== $this->ReadAttributeStringSafe('PasswordPropHash')) {
             $this->WriteAttributeString('PasswordSecret', $password);
-            IPS_SetProperty($this->InstanceID, 'Password', '');
-            $changed = true;
+            $this->WriteAttributeString('PasswordPropHash', md5($password));
         }
-
-        $token = $this->ReadPropertyStringSafe('PriceApiToken');
-        if ($token !== '') {
-            // Beim Einfügen mitkopierte Leerzeichen/Zeilenumbrüche entfernen; eine reine Leereingabe
-            // überschreibt den gespeicherten Zugangsschlüssel nicht.
-            if (trim($token) !== '') {
-                $this->WriteAttributeString('PriceApiTokenSecret', trim($token));
-            }
-            IPS_SetProperty($this->InstanceID, 'PriceApiToken', '');
-            $changed = true;
+        // Beim Einfügen mitkopierte Leerzeichen/Zeilenumbrüche entfernen; eine reine Leereingabe
+        // überschreibt den gespeicherten Zugangsschlüssel nicht.
+        $token = trim($this->ReadPropertyStringSafe('PriceApiToken'));
+        if ($token !== '' && md5($token) !== $this->ReadAttributeStringSafe('TokenPropHash')) {
+            $this->WriteAttributeString('PriceApiTokenSecret', $token);
+            $this->WriteAttributeString('TokenPropHash', md5($token));
         }
-
-        if ($changed) {
-            IPS_ApplyChanges($this->InstanceID);
-        }
-        return $changed;
     }
 
     /**
-     * Grid-Rewards-App-Passwort (Attribut, nicht Property - siehe MigrateCredentialsToAttributes).
+     * Grid-Rewards-App-Passwort (Attribut, nicht Property - siehe AdoptCredentialProperties).
      * (string)-Cast bewusst: ReadAttributeString() liefert `false` statt eines Strings, wenn das
      * Attribut (noch) nicht registriert ist (z. B. wenn diese Methode während eines Kernel-/
      * Modul-Reloads vor Create() aufgerufen wird) - ohne den Cast bricht der strikte Rückgabetyp
@@ -4021,14 +4059,7 @@ class TibberGridReward extends IPSModule
             $this->ProviderSetError(sprintf($this->Translate('Loading the accounts failed: %s'), $r['error']));
             return false;
         }
-        $list = [];
-        foreach ($p === 'octopus' ? $r['accounts'] : $r['contracts'] as $a) {
-            if ($p === 'octopus') {
-                $list[] = ['id' => $a['number'], 'label' => $a['number'] . ($a['status'] !== '' ? ' (' . $a['status'] . ')' : ''), 'zip' => ''];
-            } else {
-                $list[] = ['id' => $a['id'], 'label' => trim($a['id'] . ' · ' . $a['product'] . ' · ' . trim($a['zip'] . ' ' . $a['city'])), 'zip' => $a['zip']];
-            }
-        }
+        $list = $this->ProviderAccountList($p, $r);
         $this->WriteAttributeString('ProviderAccounts', json_encode($list));
         if (count($list) === 0) {
             $this->ProviderSetError($this->Translate('The access works, but no account or contract was found.'));
@@ -4036,6 +4067,20 @@ class TibberGridReward extends IPSModule
         }
         $this->ProviderSetError('');
         return true;
+    }
+
+    /** Antwort mit Konten (Octopus) bzw. Verträgen (Ostrom) als [['id', 'label', 'zip'], …]. */
+    private function ProviderAccountList(string $provider, array $r): array
+    {
+        $list = [];
+        foreach ($provider === 'octopus' ? $r['accounts'] : $r['contracts'] as $a) {
+            if ($provider === 'octopus') {
+                $list[] = ['id' => $a['number'], 'label' => $a['number'] . ($a['status'] !== '' ? ' (' . $a['status'] . ')' : ''), 'zip' => ''];
+            } else {
+                $list[] = ['id' => $a['id'], 'label' => trim($a['id'] . ' · ' . $a['product'] . ' · ' . trim($a['zip'] . ' ' . $a['city'])), 'zip' => $a['zip']];
+            }
+        }
+        return $list;
     }
 
     /**

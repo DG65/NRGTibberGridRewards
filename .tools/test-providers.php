@@ -352,7 +352,7 @@ $walk = function ($els) use (&$walk, &$names) { foreach ($els as $e) { if (is_ar
 $walk($form['elements']); $walk($form['actions']);
 expect('Formular (Octopus): Anbieter-Panel sichtbar, Tibber-Felder und -Panels ausgeblendet',
     ($names['PanelProvider']['visible'] ?? false) === true && ($names['Email']['visible'] ?? true) === false && ($names['PanelTariff']['visible'] ?? true) === false
-    && ($names['PanelWallbox']['visible'] ?? true) === false && ($names['BtnReloadHomes']['visible'] ?? true) === false && ($names['PriceApiToken']['visible'] ?? true) === false);
+    && ($names['PanelWallbox']['visible'] ?? true) === false && ($names['BtnReloadHomes']['visible'] ?? true) === false && ($names['TokenRow']['visible'] ?? true) === false);
 expect('Formular (Octopus): Preiskurve-Panel bleibt, Auflösung (nur Tibber/Ostrom) ausgeblendet', !isset($names['PanelPrice']['visible']) && ($names['PriceResolution']['visible'] ?? true) === false);
 expect('Formular (Octopus): Anmeldefenster mit E-Mail/Passwort beschriftet', ($names['ProvUser']['caption'] ?? '') === 'Email' && ($names['ProvSecret']['caption'] ?? '') === 'Password');
 fresh('ostrom');
@@ -362,7 +362,7 @@ fresh('tibber');
 $form = json_decode($m->GetConfigurationForm(), true); $names = []; $walk($form['elements']); $walk($form['actions']);
 expect('Formular (Tibber): Anbieter-Panel verborgen, alle bisherigen Felder und Panels sichtbar',
     ($names['PanelProvider']['visible'] ?? true) === false && ($names['Email']['visible'] ?? false) === true && ($names['PanelTariff']['visible'] ?? false) === true
-    && ($names['PanelWallbox']['visible'] ?? false) === true && ($names['Active']['visible'] ?? false) === true && ($names['PriceApiToken']['visible'] ?? false) === true);
+    && ($names['PanelWallbox']['visible'] ?? false) === true && ($names['Active']['visible'] ?? false) === true && ($names['TokenRow']['visible'] ?? false) === true);
 
 // --- Wechsel des Anbieters verwirft den fremden Zwischenspeicher
 fresh('octopus');

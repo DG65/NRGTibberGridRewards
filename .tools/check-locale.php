@@ -66,8 +66,13 @@ foreach ($modules as $m) {
         $needed[$t] = 'form.json';
     }
 
-    $src = (string) file_get_contents("$root/$m/module.php");
-    $tokens = token_get_all($src);
+    // Der Einrichtungsassistent liegt als eigene Datei in libs/ und gehört zum Modul TibberGridReward
+    $files = ["$root/$m/module.php"];
+    if ($m === 'TibberGridReward') {
+        $files[] = "$root/libs/SetupAssistant.php";
+    }
+    foreach ($files as $file) {
+    $tokens = token_get_all((string) file_get_contents($file));
     $n = count($tokens);
     for ($i = 0; $i < $n; $i++) {
         $t = $tokens[$i];
@@ -100,9 +105,10 @@ foreach ($modules as $m) {
         }
         if ($isTranslate || $isCaption) {
             if (trim($text) !== '' && preg_match('/\p{L}{2}/u', $text)) {
-                $needed[$text] = "module.php:{$t[2]}";
+                $needed[$text] = basename($file) . ":{$t[2]}";
             }
         }
+    }
     }
 
     // 1. + 2. + 4.

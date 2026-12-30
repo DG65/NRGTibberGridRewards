@@ -1,7 +1,7 @@
 # TibberGridRewards für Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul_Version-2.15.0-blue)
+![Modul Version](https://img.shields.io/badge/Modul_Version-2.16.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -152,20 +152,27 @@ WebSocket-Client als Parent wird automatisch erzeugt). Für die Kachel zusätzli
 |---|---|
 | **Aktiv** | Schaltet die Verbindung ein/aus |
 | **Tibber App – E-Mail** | E-Mail-Adresse deines Tibber-Kontos |
-| **Tibber App – Passwort** | Passwort deines Tibber-Kontos |
+| **🔑 An der Tibber-App anmelden …** | Anmeldefenster für E-Mail und Passwort deines Tibber-Kontos (nur nötig für Grid Rewards) |
 | **Zuhause (Home)** | Auswahl des Zuhauses (Auswahlliste) |
 
-**Erstkonfiguration:**
+**Einrichtungsassistent (ab Symcon 9.1):** Bei einer neuen Instanz öffnet er sich beim Aufruf des
+Formulars von selbst, sonst über die Schaltfläche **🧙 Einrichtungsassistent** über der Anbieterwahl. Er
+führt durch Anbieter, Anmeldung, Zuhause bzw. Konto und prüft zum Schluss, ob sich die Preiskurve laden
+lässt. Mit **OK** füllt er das Formular aus; gespeichert wird erst mit **Übernehmen**. Bei „Abbrechen“
+bleibt alles wie vorher.
 
-1. E-Mail und Passwort eintragen, **Aktiv** anhaken, **Übernehmen**.
-2. Auf **Zuhause-Liste neu laden** klicken – die Auswahlliste füllt sich mit deinen Tibber-Zuhausen.
-3. Das gewünschte Zuhause auswählen und erneut **Übernehmen**.
+**Von Hand:**
+
+1. Über **🔑 An der Tibber-App anmelden …** anmelden, **Aktiv** anhaken, **Übernehmen**.
+2. Das gewünschte Zuhause auswählen (füllt sich die Auswahlliste nicht: **Zuhause-Liste neu laden**) und
+   erneut **Übernehmen**.
 
 Danach steht der Status auf „Aktiv" und die Variablen werden live aktualisiert.
 
-> **Zum Passwortfeld:** Nach dem Übernehmen erscheint es beim erneuten Öffnen des Formulars leer –
-> das ist gewollt. Der Wert wird dauerhaft nur intern gespeichert, nicht als sichtbarer Formularwert;
-> die Passwortmaske dient nur der einmaligen Eingabe bzw. dem Eintragen eines neuen Passworts.
+> **Zu den Zugangsdaten:** Passwort und Zugangsschlüssel stehen nicht mehr in Formularfeldern. Sie werden in
+> einem Anmeldefenster eingegeben, dort geprüft und nur intern in der Instanz gespeichert. Die Zeile über
+> der Schaltfläche zeigt, ob etwas gespeichert ist. Bereits gespeicherte Zugangsdaten bleiben beim
+> Aktualisieren erhalten.
 
 ## Variablen
 
@@ -414,16 +421,16 @@ EMS, das nur den Spotpreis sieht, trifft in solchen Zeitfenstern die falsche Ent
 zu wenig, meidet die Abendspitze nicht). Deshalb liefert `price` immer den kompletten Preis, den
 Tibber dem Kunden tatsächlich berechnet.
 
-**Einrichtung:** Im Panel „💶 Preiskurve“ den Zugangsschlüssel eintragen und übernehmen – gibt es
-nur ein Zuhause, wird es automatisch ausgewählt, sonst unten aus der Liste wählen und erneut
-übernehmen. Die Kurve wird danach alle 20 Minuten neu abgefragt – häufig genug, um die Preise für den
+**Einrichtung:** Im Panel „💶 Preiskurve“ auf **🔑 Zugangsschlüssel eingeben …** klicken und den Schlüssel
+dort prüfen und speichern (oder den Einrichtungsassistenten nutzen) – gibt es nur ein Zuhause, wird es
+automatisch ausgewählt, sonst unten aus der Liste wählen und **Übernehmen**. Die Kurve wird danach alle 20 Minuten neu abgefragt – häufig genug, um die Preise für den
 Folgetag zeitnah zu übernehmen, sobald Tibber sie veröffentlicht (üblicherweise zwischen 13 und
 14 Uhr). Die Komfort-Variablen „Aktueller Preis“ (€/kWh) und „Aktuelles Preisniveau (Tibber)“ – Letztere
 mit deutscher Beschriftung von Tibbers fünf Stufen (sehr günstig … sehr teuer) – zeigen
 den jeweils aktuellen Slot fürs schnelle Nachsehen, ohne die Funktion aufrufen zu müssen.
 
-> Auch der Zugangsschlüssel erscheint nach dem Übernehmen beim erneuten Öffnen leer – siehe den
-> Hinweis zum Passwortfeld weiter oben, es gilt hier genauso.
+> Der Zugangsschlüssel wird nur intern gespeichert – siehe den Hinweis zu den Zugangsdaten unter
+> [Konfiguration](#konfiguration).
 
 **Preisauflösung (stündlich / viertelstündlich):** Tibber rechnet in Deutschland seit dem 1.10.2025
 viertelstündlich ab, liefert die 15-Minuten-Preise über die API aber nur auf ausdrückliche

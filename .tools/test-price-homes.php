@@ -99,10 +99,13 @@ expect('Nach Erfolg: Fehlerzeile weg, einziges Zuhause automatisch', ($S['attrs'
 fresh("  tok-3 \n"); $S['response'] = $one; $m->UpdatePriceHomes();
 expect('Leerzeichen/Zeilenumbruch werden vor der Anfrage entfernt', $S['calls'] === ['tok-3'], json_encode($S['calls']));
 fresh('alt'); $S['props']['PriceApiToken'] = "  neu-4  ";
-$m->call('MigrateCredentialsToAttributes');
-expect('Übernahme aus dem Formular: gesäubert gespeichert, Feld geleert', ($S['attrs']['PriceApiTokenSecret'] ?? '') === 'neu-4' && ($S['props']['PriceApiToken'] ?? 'x') === '');
+$m->call('AdoptCredentialProperties');
+expect('Alt-Eigenschaft: gesäubert ins Attribut übernommen, Eigenschaft bleibt unverändert', ($S['attrs']['PriceApiTokenSecret'] ?? '') === 'neu-4' && $S['props']['PriceApiToken'] === "  neu-4  ");
+$S['attrs']['PriceApiTokenSecret'] = 'spaeter';
+$m->call('AdoptCredentialProperties');
+expect('Alt-Eigenschaft: derselbe alte Wert überschreibt eine spätere Anmeldung nicht', $S['attrs']['PriceApiTokenSecret'] === 'spaeter');
 fresh('alt'); $S['props']['PriceApiToken'] = '    ';
-$m->call('MigrateCredentialsToAttributes');
+$m->call('AdoptCredentialProperties');
 expect('Reine Leereingabe überschreibt den gespeicherten Schlüssel nicht', ($S['attrs']['PriceApiTokenSecret'] ?? '') === 'alt');
 
 echo "\n" . ($fails === 0 ? 'ALLE PRÜFUNGEN BESTANDEN' : "$fails FEHLER") . "\n";

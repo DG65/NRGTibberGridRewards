@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.16.0
+
+- **Einrichtungsassistent** (ab Symcon 9.1): Anbieter → Anmeldung → Zuhause bzw. Konto → Prüfung. Er öffnet
+  sich bei einer neuen Instanz von selbst, sonst über die Schaltfläche „🧙 Einrichtungsassistent“. Er prüft
+  jede Anmeldung schon beim „Weiter“, übernimmt aber nichts vor „OK“; Einstellungen füllt er nur ins
+  Formular, gespeichert wird mit „Übernehmen“. Er schreibt nur die Felder, die sich ändern, und nennt die
+  Werte zusätzlich in der Abschlussmeldung. Unter Symcon 9.1 gibt es ihn nicht, sonst ändert sich dort nichts
+  am Ablauf.
+- **Tibber-Passwort und Zugangsschlüssel werden in Anmeldefenstern eingegeben** (wie bei Octopus und Ostrom)
+  statt in Formularfeldern. Damit entfällt, dass das Modul die eigenen Eigenschaften nach der Eingabe selbst
+  leerte (`IPS_SetProperty`/`IPS_ApplyChanges` auf die eigene Instanz). Gespeicherte Zugangsdaten bleiben.
+  Die Eigenschaften `Password` und `PriceApiToken` bleiben für Skripte erhalten: Ein neuer Wert wird bei
+  „Übernehmen“ einmal übernommen, die Eigenschaft aber nicht mehr geleert.
+- Neue Funktionen `TIBBERGR_AppLogin`, `TIBBERGR_SetPriceToken` und `TIBBERGR_Assistant*` (nur fürs
+  Formular, kein Vertrag).
+- Prüfstand `.tools/test-assistant.php`; `check-locale.php` prüft auch `libs/SetupAssistant.php`.
+
 ## 2.15.0
 
 - **Weitere Stromanbieter: Octopus Energy Deutschland und Ostrom (Erprobung)** und neuer Name

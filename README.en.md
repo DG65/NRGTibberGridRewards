@@ -3,7 +3,7 @@
 # TibberGridRewards for Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Module Version](https://img.shields.io/badge/Module_Version-2.15.0-blue)
+![Module Version](https://img.shields.io/badge/Module_Version-2.16.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -150,20 +150,24 @@ of **TibberGridRewardTile** (see [Tile](#tile-for-the-visualization)).
 |---|---|
 | **Active** | Switches the connection on/off |
 | **Tibber app – email** | Email address of your Tibber account |
-| **Tibber app – password** | Password of your Tibber account |
+| **🔑 Sign in to the Tibber app …** | Sign-in window for email and password of your Tibber account (only needed for Grid Rewards) |
 | **Home** | Selection of the home (selection list) |
 
-**Initial setup:**
+**Setup assistant (from Symcon 9.1):** For a new instance it opens by itself when you open the form,
+otherwise with the button **🧙 Setup assistant** above the provider selection. It guides you through provider,
+sign-in, home or account and finally checks whether the price curve can be loaded. **OK** fills in the form;
+nothing is saved until you click **Apply**. “Cancel” leaves everything as it was.
 
-1. Enter email and password, tick **Active**, **Apply**.
-2. Click **Reload home list** – the selection list fills with your Tibber homes.
-3. Select the desired home and **Apply** again.
+**By hand:**
+
+1. Sign in with **🔑 Sign in to the Tibber app …**, tick **Active**, **Apply**.
+2. Select the desired home (if the list stays empty: **Reload home list**) and **Apply** again.
 
 After that, the status shows “Active” and the variables are updated live.
 
-> **About the password field:** After applying, it appears empty when you open the form again –
-> this is intentional. The value is permanently stored internally only, not as a visible form value;
-> the password mask is only used for entering it once or for entering a new password.
+> **About your access data:** Password and access token are no longer form fields. You enter them in a sign-in
+> window, where they are checked and then stored internally in the instance only. The line above the button
+> shows whether something is stored. Already stored access data is kept when you update.
 
 ## Variables
 
@@ -410,15 +414,16 @@ EMS that only sees the spot price makes the wrong decision in such time windows 
 does not avoid the evening peak). That is why `price` always delivers the complete price that
 Tibber actually charges the customer.
 
-**Setup:** In the “💶 Price curve (official Tibber API)” panel, enter the access token and apply – if there is
-only one home, it is selected automatically; otherwise choose it from the list below and apply again. The curve is then
+**Setup:** In the “💶 Price curve (official Tibber API)” panel, click **🔑 Enter access token …** and check and
+save the token there (or use the setup assistant) – if there is only one home, it is selected automatically;
+otherwise choose it from the list below and **Apply**. The curve is then
 requested again every 20 minutes – often enough to pick up the prices for the
 following day promptly once Tibber publishes them (usually between 1 and 2 pm). The convenience variables “Current price” (€/kWh) and “Current price level” – the latter
 labeled in plain words for Tibber's five levels (very cheap … very expensive) – show
 the current slot for a quick look, without having to call the function.
 
-> The access token also appears empty when you reopen the form after applying – see the note on the
-> password field above, it applies here in the same way.
+> The access token is stored internally only – see the note on your access data under
+> [Configuration](#configuration).
 
 **Price resolution (hourly / quarter-hourly):** Tibber has billed quarter-hourly in Germany since 1 October 2025,
 but delivers the 15-minute prices via the API only on explicit request. The “Price resolution” setting

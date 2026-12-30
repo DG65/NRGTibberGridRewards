@@ -7,7 +7,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Version 2.15.0."
+          "caption": "Version 2.16.0."
         },
         {
           "type": "Label",
@@ -31,7 +31,7 @@
         },
         {
           "type": "Label",
-          "caption": "Enter the email address and password of your Tibber app, tick Active and click Apply. Then click “Reload home list” below, choose your home and click Apply again. The connection is established as soon as the status at the top shows “Active”."
+          "caption": "Easiest with the button “Setup assistant” (from Symcon 9.1). By hand: sign in with “Sign in to the Tibber app”, tick Active and click Apply. Then choose your home and click Apply again. The connection is established as soon as the status at the top shows “Active”."
         },
         {
           "type": "Label",
@@ -199,9 +199,43 @@
       "caption": "Tibber app – email"
     },
     {
-      "type": "PasswordTextBox",
-      "name": "Password",
-      "caption": "Tibber app – password"
+      "type": "Label",
+      "name": "AppStatus",
+      "caption": "…"
+    },
+    {
+      "type": "RowLayout",
+      "name": "AppLoginRow",
+      "items": [
+        {
+          "type": "PopupButton",
+          "caption": "🔑 Sign in to the Tibber app …",
+          "popup": {
+            "caption": "Sign in to the Tibber app",
+            "items": [
+              {
+                "type": "Label",
+                "caption": "The password is stored only inside this instance and is not shown again."
+              },
+              {
+                "type": "ValidationTextBox",
+                "name": "AppUser",
+                "caption": "Email"
+              },
+              {
+                "type": "PasswordTextBox",
+                "name": "AppSecret",
+                "caption": "Password"
+              },
+              {
+                "type": "Button",
+                "caption": "Sign in",
+                "onClick": "echo TIBBERGR_AppLogin($id, $AppUser, $AppSecret);"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "type": "Select",
@@ -225,9 +259,38 @@
           "caption": "Tibber: optional and independent of Grid Rewards above: provides the end-customer electricity price (including any time-variable grid fees) as a price curve for price-driven automations/EMS. This requires an access token from developer.tibber.com/settings/access-token – it is called “Personal Access Token” there. It is a separate access, NOT the app password from above."
         },
         {
-          "type": "PasswordTextBox",
-          "name": "PriceApiToken",
-          "caption": "Access token (called “Personal Access Token” at Tibber)"
+          "type": "Label",
+          "name": "TokenStatus",
+          "caption": "…"
+        },
+        {
+          "type": "RowLayout",
+          "name": "TokenRow",
+          "items": [
+            {
+              "type": "PopupButton",
+              "caption": "🔑 Enter access token …",
+              "popup": {
+                "caption": "Access token",
+                "items": [
+                  {
+                    "type": "Label",
+                    "caption": "The token is checked and stored only inside this instance."
+                  },
+                  {
+                    "type": "PasswordTextBox",
+                    "name": "TokenInput",
+                    "caption": "Access token (called “Personal Access Token” at Tibber)"
+                  },
+                  {
+                    "type": "Button",
+                    "caption": "Check and save",
+                    "onClick": "echo TIBBERGR_SetPriceToken($id, $TokenInput);"
+                  }
+                ]
+              }
+            }
+          ]
         },
         {
           "type": "Label",

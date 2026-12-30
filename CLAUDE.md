@@ -477,29 +477,26 @@ hier ein Rückschritt (schmälert die Kompatibilität mit der gesamten IPS-Welt 
 Änderung vorgenommen — falls sich das mit neuen Variablen ändert (z. B. eine echte Ampere-/Volt-/
 Celsius-Größe), dann `NRG.*` verwenden, nicht ein neues `Tibber.*`.
 
-### Zugangsdaten (Verbund-Konvention, seit 2.6.0)
+### Zugangsdaten (Verbund-Konvention, seit 2.6.0; Anmeldefenster seit 2.16.0)
 
-Zwei Geheimnisse im Modul: das Grid-Rewards-App-Passwort und der Personal Access Token der
-offiziellen API. Beide folgen derselben Regel:
+Zwei Geheimnisse für Tibber (dazu die Zugänge der anderen Anbieter, siehe oben): das Grid-Rewards-App-Passwort
+und der Personal Access Token der offiziellen API. Für alle gilt:
 
-1. **Property dient NUR der einmaligen Formular-Eingabe** (`PasswordTextBox`). `ApplyChanges()` ruft
-   ganz am Anfang `MigrateCredentialsToAttributes()`: ist die Property nicht leer, wandert der Wert
-   sofort ins Attribut (`PasswordSecret`/`PriceApiTokenSecret`) und die Property wird geleert
-   (`IPS_SetProperty` + `IPS_ApplyChanges`, gleiches Re-Entry-Muster wie die übrigen Migrationen —
-   Aufrufer bricht mit `return;` ab). Kein Einmal-Flag: Trägt der Nutzer später einen neuen Wert ein
-   (Rotation), greift die Übernahme erneut.
-2. **Dauerhaft gespeichert wird ausschließlich das Attribut**, nie die Property — deshalb lesen
-   `Login()` und alle `PriceApiToken`-Nutzstellen über `GetPasswordSecret()`/`GetPriceApiToken()`, NIE
-   über `ReadPropertyString('Password'|'PriceApiToken')`. Die Migrationsmethode selbst ist die einzige
-   bewusste Ausnahme (sie liest ja die frisch eingetragene Property).
-3. **Kein Widerspruch zu „Property nur einmalig"**: Das App-Passwort wird dauerhaft gehalten, weil es
-   für den JWT-Refresh wiederholt gebraucht wird (nicht nur beim ersten Login) — das ist laut
-   Verbund-Konvention zulässig, solange es im Attribut liegt, nicht in der Property.
-4. **Kein Verschlüsselungs-Anspruch**: IP-Symcon verschlüsselt Attribute nicht at rest. „Sicher" heißt
-   hier nur „nicht im Formular/Log/Anzeigetext sichtbar".
-5. Gating-Checks (z. B. Status 201 „keine Zugangsdaten") lesen ebenfalls das Attribut, nicht die
-   Property — sonst zeigt die Instanz nach der ersten erfolgreichen Übernahme fälschlich „keine
-   Zugangsdaten", weil die Property ja bewusst leer ist.
+1. **Eingabe nur in Anmeldefenstern oder im Einrichtungsassistenten** (`libs/SetupAssistant.php`): Die Werte
+   gehen als Parameter an `AppLogin()`/`SetPriceToken()`/`ProviderLogin()`/`AssistantCheck*()`, werden dort
+   geprüft und nur bei Erfolg gespeichert. Formularfelder dafür gibt es nicht.
+2. **Dauerhaft gespeichert wird ausschließlich im Attribut** (`PasswordSecret`, `PriceApiTokenSecret`,
+   `Provider…`). Lesen immer über `GetPasswordSecret()`/`GetPriceApiToken()`.
+3. **Kein `IPS_SetProperty`/`IPS_ApplyChanges` auf die eigene Instanz** (SUITE.md 9l). Nach einer Anmeldung
+   ohne Änderung an Einstellungen läuft `ApplyRuntime()`. Die alten Eigenschaften `Password`/`PriceApiToken`
+   bleiben registriert; `AdoptCredentialProperties()` übernimmt einen neuen Wert einmal (Prüfsumme), ohne
+   die Eigenschaft zu leeren.
+4. **Entwurf** (`AssistantDraft`): Was zu einer noch nicht gespeicherten Einstellung gehört (z. B. neuer
+   Anbieter, neue E-Mail), liegt bis „Übernehmen“ im Entwurf; `AssistantAdopt()` übernimmt ihn nur, wenn er
+   bestätigt wurde und zu den gespeicherten Einstellungen passt, und verwirft ihn sonst.
+5. **Kein Verschlüsselungs-Anspruch**: Symcon verschlüsselt Attribute nicht. „Sicher“ heißt hier nur „nicht im
+   Formular/Protokoll/Anzeigetext sichtbar“.
+6. Gating-Checks (z. B. Status 201 „keine Zugangsdaten“) lesen das Attribut, nicht die Property.
 
 ## Branch-Modell: `beta` ist der aktive Entwicklungszweig
 
