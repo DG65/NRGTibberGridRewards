@@ -94,9 +94,13 @@ $S['routes'] = [
     ]),
     'batteryActivityHistory' => ok('batteryActivityHistory', ['items' => [
         ['from' => $at('today 03:00'), 'to' => $at('today 04:00'), 'reason' => ['__typename' => 'TestGrund'], 'secondaryReason' => null],
+        ['from' => $at('today 20:13'), 'to' => $at('today 20:16'), 'reason' => ['__typename' => 'HomeBatteryDischargingAtHighPrice'], 'secondaryReason' => null],
+        ['from' => $at('today 20:19'), 'to' => $at('today 20:19'), 'reason' => ['__typename' => 'HomeBatteryNoActiveScheduleReason'], 'secondaryReason' => null],
     ]]),
     'aggregatedHistory' => ok('battery', ['aggregatedHistory' => ['periods' => [
-        ['key' => 'MONTH', 'batteryValueItems' => [['value' => 3.2, 'unit' => 'EUR', 'kind' => 'TOTAL']]],
+        ['key' => 'TODAY', 'batteryValueItems' => []],
+        ['key' => 'MONTH', 'batteryValueItems' => [['value' => 360.6643639801, 'unit' => 'EUR', 'kind' => 'TOTAL'],
+            ['value' => 360.6643639801, 'unit' => 'EUR', 'kind' => 'EARNING_SAVINGS'], ['value' => 0, 'unit' => 'EUR', 'kind' => 'GRID_REWARD_INCL_VAT']]],
     ]]]),
 ];
 $text = $m->ProbeBatteryData();
@@ -111,10 +115,12 @@ expect('Nur Abfragen (keine Änderung), App-API, mit Anmeldung', $onlyRead);
 expect('Keine Variable geschrieben', $S['writes'] === 0);
 expect('Speicher mit Name und Marke', strpos($text, 'Keller (Testmarke)') !== false, $text);
 expect('Fahrplan zusammengefasst', strpos($text, '2 intervals from') !== false && strpos($text, 'charging in 1, discharging in 1') !== false, $text);
-expect('Ladestand', strpos($text, 'State of charge: 12 to 87') !== false, $text);
+expect('Ladestand', strpos($text, 'State of charge: 12 to 87 %') !== false, $text);
 expect('Aktivität', strpos($text, 'TestGrund') !== false, $text);
-expect('Ertrag', strpos($text, 'MONTH: TOTAL 3.2 EUR') !== false, $text);
-expect('Speicher-Prämie nur für Tage mit Wert', strpos($text, '28.12.: 0.41 EUR') !== false && strpos($text, '29.12.') === false, $text);
+expect('Ertrag in Worten und gerundet', strpos($text, 'This month: 360.66 € (Savings 360.66 €, Grid Rewards (incl. VAT) 0.00 €)') !== false, $text);
+expect('Zeitraum ohne Werte', strpos($text, 'Today: no data') !== false, $text);
+expect('Gründe in Worten', strpos($text, 'Discharging at a high price') !== false && strpos($text, 'No active schedule') !== false && strpos($text, 'HomeBattery') === false, $text);
+expect('Speicher-Prämie nur für Tage mit Wert', strpos($text, '28.12.: 0.41 €') !== false && strpos($text, '29.12.') === false, $text);
 $raw = $m->GetBatteryProbe();
 $stored = json_decode($raw, true);
 expect('Rohantworten gemerkt', ($stored['batteries'][0]['timeline']['data']['energyFlow']['items'][0]['charged'] ?? null) === 1.5);

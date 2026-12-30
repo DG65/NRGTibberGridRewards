@@ -179,7 +179,7 @@ trait TibberBatteryProbe
                     }
                 }
                 if ($values) {
-                    $lines[] = '   ' . sprintf($this->Translate('State of charge: %s to %s'), (string) min($values), (string) max($values));
+                    $lines[] = '   ' . sprintf($this->Translate('State of charge: %s to %s %%'), (string) min($values), (string) max($values));
                 }
             }
 
@@ -192,7 +192,7 @@ trait TibberBatteryProbe
             } else {
                 $lines[] = $label . ': ' . count($items);
                 foreach (array_slice($items, -5) as $i) {
-                    $lines[] = '   ' . $time($i['from'] ?? '') . ' – ' . $time($i['to'] ?? '') . '  ' . ($i['reason']['__typename'] ?? '?');
+                    $lines[] = '   ' . $time($i['from'] ?? '') . ' – ' . $time($i['to'] ?? '') . '  ' . $this->BatteryReasonText((string) ($i['reason']['__typename'] ?? '?'));
                 }
             }
 
@@ -205,11 +205,8 @@ trait TibberBatteryProbe
             } else {
                 $lines[] = $label . ':';
                 foreach ($periods as $p) {
-                    $parts = [];
-                    foreach ((array) ($p['batteryValueItems'] ?? []) as $v) {
-                        $parts[] = ($v['kind'] ?? '?') . ' ' . ($v['value'] ?? '–') . ' ' . ($v['unit'] ?? '');
-                    }
-                    $lines[] = '   ' . ($p['key'] ?? '?') . ': ' . implode(' · ', $parts);
+                    $lines[] = '   ' . $this->BatteryPeriodText((string) ($p['key'] ?? '?')) . ': '
+                        . $this->BatteryValueText((array) ($p['batteryValueItems'] ?? []));
                 }
             }
             $lines[] = '';
@@ -225,10 +222,88 @@ trait TibberBatteryProbe
         foreach ((array) ($r['data']['chart']['items'] ?? []) as $i) {
             if (isset($i['batteryRewards'])) {
                 $ts = strtotime((string) ($i['from'] ?? ''));
-                $days[] = '   ' . ($ts === false ? '?' : date('d.m.', $ts)) . ': ' . $i['batteryRewards'] . ' ' . ($r['data']['currency'] ?? '');
+                $days[] = '   ' . ($ts === false ? '?' : date('d.m.', $ts)) . ': '
+                    . $this->BatteryMoney($i['batteryRewards'], (string) ($r['data']['currency'] ?? ''));
             }
         }
         $lines[] = $label . ($days ? ':' : ': ' . $this->Translate('no data'));
         return implode("\n", array_merge($lines, array_slice($days, -7)));
+    }
+
+    /** Tibbers Grund (GraphQL-Typname) in Worten; unbekannte Namen bleiben, wie Tibber sie liefert. */
+    private function BatteryReasonText(string $type): string
+    {
+        $texts = [
+            'NoActiveSchedule'             => $this->Translate('No active schedule'),
+            'ChargingAtLowPrice'           => $this->Translate('Charging at a low price'),
+            'ChargingWithSolarProduction'  => $this->Translate('Charging with solar power'),
+            'DischargingAtHighPrice'       => $this->Translate('Discharging at a high price'),
+            'DischargingWithUpcomingSolar' => $this->Translate('Discharging, solar power expected'),
+            'IdleWithUpcomingSolar'        => $this->Translate('Idle, solar power expected'),
+            'IdleWithUpcomingLowPrice'     => $this->Translate('Idle, low price expected'),
+            'IdleWithUpcomingHighPrice'    => $this->Translate('Idle, high price expected'),
+            'IdlePowerTariff'              => $this->Translate('Idle because of the power tariff'),
+            'IdleUpcomingPowerTariff'      => $this->Translate('Idle, power tariff coming up'),
+            'DischargingPowerTariff'       => $this->Translate('Discharging because of the power tariff'),
+            'IdleFuseProtection'           => $this->Translate('Idle to protect the main fuse'),
+            'IdleUpcomingFuseProtection'   => $this->Translate('Idle, fuse protection coming up'),
+            'DischargingFuseProtection'    => $this->Translate('Discharging to protect the main fuse'),
+            'ChargingForGridRewards'       => $this->Translate('Charging for Grid Rewards'),
+            'DischargingForGridRewards'    => $this->Translate('Discharging for Grid Rewards'),
+            'IdleForGridRewards'           => $this->Translate('Idle for Grid Rewards'),
+            'DischargingBasicSelfConsumption' => $this->Translate('Discharging for own consumption'),
+            'IdleSupportFrequencyReserve'  => $this->Translate('Idle for the grid frequency reserve'),
+            'LimitedByFuseProtection'      => $this->Translate('Limited by fuse protection'),
+            'LimitedByPowerTariff'         => $this->Translate('Limited by the power tariff'),
+            'IdleEvExcessSolar'            => $this->Translate('Idle, surplus solar power goes to the car'),
+            'Unknown'                      => $this->Translate('Unknown reason'),
+        ];
+        $key = (string) preg_replace('/^HomeBattery|Reason$/', '', $type);
+        return $texts[$key] ?? $type;
+    }
+
+    private function BatteryPeriodText(string $key): string
+    {
+        $texts = [
+            'TODAY' => $this->Translate('Today'),
+            'WEEK'  => $this->Translate('This week'),
+            'MONTH' => $this->Translate('This month'),
+        ];
+        return $texts[$key] ?? $key;
+    }
+
+    /** "16,41 € (Ersparnis 16,41 €, Grid Rewards 0,00 €)" - Gesamtwert vorn, Bestandteile in Klammern. */
+    private function BatteryValueText(array $items): string
+    {
+        $names = [
+            'EARNING_SAVINGS'      => $this->Translate('Savings'),
+            'GRID_REWARD_INCL_VAT' => $this->Translate('Grid Rewards (incl. VAT)'),
+        ];
+        $total = '';
+        $parts = [];
+        foreach ($items as $v) {
+            $kind = (string) ($v['kind'] ?? '?');
+            $money = $this->BatteryMoney($v['value'] ?? null, (string) ($v['unit'] ?? ''));
+            if ($kind === 'TOTAL') {
+                $total = $money;
+            } else {
+                $parts[] = ($names[$kind] ?? $kind) . ' ' . $money;
+            }
+        }
+        if ($total === '' && !$parts) {
+            return $this->Translate('no data');
+        }
+        $detail = implode(', ', $parts);
+        return $total === '' ? $detail : $total . ($detail === '' ? '' : ' (' . $detail . ')');
+    }
+
+    private function BatteryMoney($value, string $unit): string
+    {
+        if (!is_numeric($value)) {
+            return '–';
+        }
+        // Translate('.') liefert im Deutschen das Komma
+        $text = number_format((float) $value, 2, $this->Translate('.'), '');
+        return $text . ' ' . ($unit === 'EUR' ? '€' : $unit);
     }
 }

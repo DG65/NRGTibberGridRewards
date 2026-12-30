@@ -143,7 +143,8 @@ foreach ($modules as $m) {
             $errors++;
         }
         // 3. Der Modulname übersetzt die Typ-Spalte der Konsole (SUITE.md "Typ-Spalte") - kein Code-Text.
-        if (!isset($needed[$en]) && $en !== $m) {
+        // Einträge ohne Wort (z. B. "." als Dezimalzeichen) sammelt der Prüfer oben nicht ein.
+        if (!isset($needed[$en]) && $en !== $m && preg_match('/\p{L}{2}/u', $en)) {
             echo "  ungenutzt (Warnung): " . mb_substr($en, 0, 80) . "\n";
             $warnings++;
         }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.17.1
+
+- **Speicherdaten bei Tibber prüfen in Worten:** Die Meldung nennt Gründe, Zeiträume und Ertragsarten jetzt in
+  der Sprache von Symcon statt mit Tibbers Bezeichnern, rundet Beträge auf zwei Stellen und gibt den Ladestand
+  in Prozent an. Zeiträume ohne Werte heißen „keine Daten“. Unbekannte Gründe bleiben unverändert stehen.
+
 ## 2.17.0
 
 - **Speicherdaten bei Tibber prüfen (nur lesen, zur Erprobung):** Meldet Tibber für das Zuhause einen Speicher
