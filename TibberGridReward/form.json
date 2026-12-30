@@ -7,7 +7,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Version 2.16.0."
+          "caption": "Version 2.17.0."
         },
         {
           "type": "Label",
@@ -804,6 +804,13 @@
       "name": "BtnReloadHomes",
       "caption": "Reload home list",
       "onClick": "echo TIBBERGR_UpdateHomes($id);"
+    },
+    {
+      "type": "Button",
+      "name": "BtnProbeBattery",
+      "caption": "🔋 Check battery data at Tibber (read-only)",
+      "visible": false,
+      "onClick": "echo TIBBERGR_ProbeBatteryData($id);"
     },
     {
       "type": "Button",

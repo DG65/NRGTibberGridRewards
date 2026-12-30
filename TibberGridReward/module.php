@@ -6,6 +6,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../libs/OctopusDE.php';
 require_once __DIR__ . '/../libs/OstromDE.php';
 require_once __DIR__ . '/../libs/SetupAssistant.php';
+require_once __DIR__ . '/../libs/BatteryProbe.php';
+require_once __DIR__ . '/../libs/BatteryControl.php';
 
 /**
  * TibberGridReward
@@ -26,6 +28,8 @@ require_once __DIR__ . '/../libs/SetupAssistant.php';
 class TibberGridReward extends IPSModule
 {
     use TibberSetupAssistant; // Einrichtungsassistent und Anmeldefenster (seit 2.16.0)
+    use TibberBatteryProbe;   // lesende Prüfung der Speicherdaten bei Tibber (seit 2.17.0)
+    use TibberBatteryControl; // Smart-Modus des Speichers schalten (seit 2.17.0)
 
     // IPS-WebSocket-Client (I/O), wird als Parent benötigt
     private const WS_CLIENT_MODULE = '{D68FD31F-0E90-7019-F16C-1949BD3079EF}';
@@ -198,6 +202,8 @@ class TibberGridReward extends IPSModule
         $this->RegisterAttributeBoolean('EventActive', false);
         // Letzter ECHTER (nicht simulierter) Status – ermöglicht ein sauberes Beenden der Simulation
         $this->RegisterAttributeString('LastRealStatus', '{}');
+        // Rohantworten der letzten Speicherprüfung (libs/BatteryProbe.php)
+        $this->RegisterAttributeString('BatteryProbe', '{}');
         // Zeitpunkt (Unix) des letzten echten Statusempfangs - Frischemarke `updatedAt` in GetFlexDevices() (0 = noch keiner)
         $this->RegisterAttributeInteger('LastRealStatusAt', 0);
         // Seit-wann-Tracking je Flex-Gerät (Schlüssel "vehicle:<id>"/"battery:<id>") für
@@ -758,6 +764,12 @@ class TibberGridReward extends IPSModule
             }
         }
         unset($row);
+
+        // Speicherprüfung: Schaltfläche nur, wenn Tibber für dieses Zuhause einen Speicher meldet
+        $showProbe = $this->ActiveProvider() === 'tibber' && count($this->KnownBatteries()) > 0;
+        $this->ReplaceFormElements($form['actions'], ['BtnProbeBattery'], function (array &$el) use ($showProbe) {
+            $el['visible'] = $showProbe;
+        });
 
         // Einrichtungsassistent (ab Symcon 9.1): Knopf vor der Anbieterwahl, Popup am Ende
         if ($this->AssistantAvailable()) {

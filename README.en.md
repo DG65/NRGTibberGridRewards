@@ -3,7 +3,7 @@
 # TibberGridRewards for Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Module Version](https://img.shields.io/badge/Module_Version-2.16.0-blue)
+![Module Version](https://img.shields.io/badge/Module_Version-2.17.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -547,6 +547,26 @@ GraphQL type (bool or number without quotation marks for `isEnabled`/
 > or disappear at any time. No two-controller problem: it only sets a preference **within**
 > Tibber's own smart charging algorithm, not a charging command that could compete with another
 > controller.
+
+### Battery at Tibber: check the data and switch smart mode (in testing, since 2.17.0)
+
+If Tibber reports a battery for your home, the button “🔋 Check battery data at Tibber” shows what Tibber
+knows about it (schedule, activities, earnings, rewards). It only reads.
+
+For your own scripts and an energy management system the smart mode of the battery can also be switched:
+
+```php
+TIBBERGR_SetBatterySmartControl(int $InstanzID, string $BatteryId, bool $Enabled): array
+// ['contractVersion' => '1.0', 'success' => bool, 'error' => string|null, 'currentOperationMode' => string|null]
+```
+
+`$BatteryId` is the `deviceId` of the battery from `TIBBERGR_GetFlexDevices()`. `currentOperationMode` is
+Tibber's answer: `SMART_SELF_CONSUMPTION` (on) or `BASIC` (off).
+
+> **Important:** While smart mode is on, **Tibber controls the battery itself**. Your own battery control has
+> to pause during that time, otherwise two controllers work against each other. The module never switches on
+> its own. This is **not an officially documented Tibber function** either (captured from the network traffic
+> of your own app) and can change at any time.
 
 ## FAQ
 

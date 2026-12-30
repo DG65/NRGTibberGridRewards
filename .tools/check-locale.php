@@ -70,6 +70,8 @@ foreach ($modules as $m) {
     $files = ["$root/$m/module.php"];
     if ($m === 'TibberGridReward') {
         $files[] = "$root/libs/SetupAssistant.php";
+        $files[] = "$root/libs/BatteryProbe.php";
+        $files[] = "$root/libs/BatteryControl.php";
     }
     foreach ($files as $file) {
     $tokens = token_get_all((string) file_get_contents($file));

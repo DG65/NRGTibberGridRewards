@@ -50,6 +50,7 @@
       "Status: archiving is ACTIVE - the price history is being recorded.": "Status: Archivierung ist AKTIV – der Preisverlauf wird aufgezeichnet.",
       "Status: archiving is NOT active - no price history is being recorded.": "Status: Archivierung ist NICHT aktiv – es entsteht keine Preishistorie.",
       "⚠️ No credentials (email/password) entered.": "⚠️ Keine Zugangsdaten (E-Mail/Passwort) eingetragen.",
+      "Unknown battery. Use the deviceId from TIBBERGR_GetFlexDevices.": "Unbekannter Speicher. Verwende die deviceId aus TIBBERGR_GetFlexDevices.",
       "❌ Login failed - check email/password.": "❌ Login fehlgeschlagen – E-Mail/Passwort prüfen.",
       "⚠️ No home found.": "⚠️ Kein Zuhause gefunden.",
       "✅ %d home(s) found.": "✅ %d Zuhause gefunden.",
@@ -362,7 +363,17 @@
       "ℹ️ Tibber app: not signed in. Grid Rewards need this access.": "ℹ️ Tibber-App: nicht angemeldet. Grid Rewards brauchen diesen Zugang.",
       "✅ Tibber app: access data is stored.": "✅ Tibber-App: Zugangsdaten sind gespeichert.",
       "ℹ️ No access token stored. The price curve needs it.": "ℹ️ Kein Zugangsschlüssel gespeichert. Die Preiskurve braucht ihn.",
-      "✅ Access token is stored.": "✅ Zugangsschlüssel ist gespeichert."
+      "✅ Access token is stored.": "✅ Zugangsschlüssel ist gespeichert.",
+      "🔋 Check battery data at Tibber (read-only)": "🔋 Speicherdaten bei Tibber prüfen (nur lesen)",
+      "ℹ️ Battery data is only available with Tibber.": "ℹ️ Speicherdaten gibt es nur bei Tibber.",
+      "ℹ️ Tibber reports no battery for Grid Rewards on this home.": "ℹ️ Tibber meldet für dieses Zuhause keinen Speicher bei Grid Rewards.",
+      "Schedule": "Fahrplan",
+      "no data": "keine Daten",
+      "%d intervals from %s to %s, charging in %d, discharging in %d": "%d Zeitabschnitte von %s bis %s, Laden in %d, Entladen in %d",
+      "State of charge: %s to %s": "Ladestand: %s bis %s",
+      "Activities (last 24 hours)": "Aktivitäten (letzte 24 Stunden)",
+      "Earnings": "Ertrag",
+      "Battery rewards per day (this month)": "Speicher-Prämien je Tag (dieser Monat)"
     }
   }
 }

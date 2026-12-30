@@ -458,8 +458,14 @@ nichts auf fremde Geräte. Anleitung für andere Preismodule: `EIGENES_PREISMODU
   `state` (Rohwert `available`|`unavailable`|`delivering`|`unknown`), `stateReason` (Rohtext) und
   optional `updatedAt` (Unix, letzter Statusempfang)), je Eintrag. Bewusst ohne Interpretation:
   Dass Tibber eine Batterie dauerhaft steuert (Zustand `available` + `isSmartModeEnabled`, bei leerem
-  `GetActiveControls()`), folgert der Konsument. Kein `SetBatterySmartMode`, solange keine Mutation per
-  App-Mitschnitt belegt ist.
+  `GetActiveControls()`), folgert der Konsument.
+- `SetBatterySmartControl` (seit 2.17.0, `libs/BatteryControl.php`) trägt `contractVersion` = **"1.0"**,
+  Top-Level-Feld: `['success','error','currentOperationMode']`; Aufruf `($id, string $BatteryId, bool
+  $Enabled)`. Mutation `SetSmartControl` per App-Mitschnitt belegt (30.12.2026), Antworten
+  `SMART_SELF_CONSUMPTION` (an) und `BASIC` (aus). Nur für Speicher, die Tibber selbst für das Zuhause
+  meldet. **Steuerhoheit:** Bei eingeschaltetem Smart-Modus steuert Tibber den Speicher dauerhaft, auch
+  wenn `GetActiveControls()` leer ist - wer einschaltet, lässt die eigene Speichersteuerung ruhen.
+  Die Funktion entscheidet nichts selbst und wird vom Modul nie von sich aus aufgerufen.
 - `SetVehicleSetting` (seit 2.8.0) trägt `contractVersion` = **"1.0"**, Top-Level-Feld (Map-Rückgabe,
   gleiche Regel wie `GetTariffConfig`).
 - `DecomposePrice` (seit 2.8.4) trägt `contractVersion` = **"1.0"**, Top-Level-Feld (Map-Rückgabe).

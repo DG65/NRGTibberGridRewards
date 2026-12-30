@@ -254,6 +254,10 @@ expect('Ab 9.1: Schaltfläche direkt vor der Anbieterwahl, Popup am Ende', $pos 
 $row = $cf['elements'][array_search('AppLoginRow', $names, true)];
 expect('Anmeldefenster: E-Mail vorbelegt, kein Passwort im Formular', ($row['items'][0]['popup']['items'][1]['value'] ?? '') === 'a@example.test'
     && !in_array('Password', $names, true));
+$probe = static fn(array $f) => array_column($f['actions'], 'visible', 'name')['BtnProbeBattery'] ?? null;
+expect('Speicherprüfung: ohne gemeldeten Speicher keine Schaltfläche', $probe($cf) === false);
+$S['attrs']['LastRealStatus'] = json_encode(['flexDevices' => [['__typename' => 'GridRewardBattery', 'batteryId' => 'b1']]]);
+expect('Speicherprüfung: mit gemeldetem Speicher sichtbar', $probe(json_decode($m->GetConfigurationForm(), true)) === true);
 $S['kernel'] = '9.0';
 $cf = json_decode($m->GetConfigurationForm(), true);
 expect('Unter 9.1: weder Schaltfläche noch Popup', !in_array('AssistantPopup', array_column($cf['elements'], 'name'), true)

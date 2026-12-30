@@ -1,7 +1,7 @@
 # TibberGridRewards für Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul_Version-2.16.0-blue)
+![Modul Version](https://img.shields.io/badge/Modul_Version-2.17.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -556,6 +556,26 @@ GraphQL-Typ verschickt (Bool bzw. Zahl ohne Anführungszeichen bei `isEnabled`/
 > ändern oder wegfallen. Kein Zwei-Regler-Problem: Es wird nur eine Präferenz **innerhalb** von
 > Tibbers eigenem Smart-Charging-Algorithmus gesetzt, kein Ladebefehl, der mit einer anderen
 > Steuerung konkurrieren könnte.
+
+### Speicher bei Tibber: Daten prüfen und Smart-Modus schalten (zur Erprobung, seit 2.17.0)
+
+Meldet Tibber für dein Zuhause einen Speicher, zeigt die Schaltfläche „🔋 Speicherdaten bei Tibber prüfen“,
+was Tibber darüber weiß (Fahrplan, Aktivitäten, Ertrag, Prämien). Sie liest nur.
+
+Für eigene Skripte und ein Energie-Management lässt sich außerdem der Smart-Modus des Speichers schalten:
+
+```php
+TIBBERGR_SetBatterySmartControl(int $InstanzID, string $BatteryId, bool $Enabled): array
+// ['contractVersion' => '1.0', 'success' => bool, 'error' => string|null, 'currentOperationMode' => string|null]
+```
+
+`$BatteryId` ist die `deviceId` des Speichers aus `TIBBERGR_GetFlexDevices()`. `currentOperationMode` ist
+Tibbers Antwort: `SMART_SELF_CONSUMPTION` (an) oder `BASIC` (aus).
+
+> **Wichtig:** Bei eingeschaltetem Smart-Modus **steuert Tibber den Speicher selbst**. Deine eigene
+> Speichersteuerung muss so lange ruhen, sonst arbeiten zwei Regler gegeneinander. Das Modul schaltet nie
+> von sich aus. Auch dies ist **keine offiziell dokumentierte Tibber-Funktion** (aus dem Netzwerk-Mitschnitt
+> der eigenen App) und kann sich jederzeit ändern.
 
 ## FAQ
 

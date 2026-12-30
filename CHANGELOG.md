@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.17.0
+
+- **Speicherdaten bei Tibber prüfen (nur lesen, zur Erprobung):** Meldet Tibber für das Zuhause einen Speicher
+  bei Grid Rewards, gibt es im Formular die Schaltfläche „🔋 Speicherdaten bei Tibber prüfen“. Sie fragt
+  Fahrplan (Laden, Entladen, Ladestand je Viertelstunde), Aktivitäten, Ertrag und Speicher-Prämien je Tag ab
+  und zeigt eine Zusammenfassung. Es wird nichts verändert und keine Variable geschrieben. Die Abfragen
+  gehören zur inoffiziellen App-API und sind noch an keinem Konto bestätigt.
+- Neue Funktionen `TIBBERGR_ProbeBatteryData` und `TIBBERGR_GetBatteryProbe` (Rohantworten der letzten
+  Prüfung als JSON, ohne Netzabfrage). Zur Fehlersuche, kein Vertrag.
+- **Smart-Modus des Speichers schalten (zur Erprobung):** Neue Funktion
+  `TIBBERGR_SetBatterySmartControl($id, $BatteryId, $Enabled)` für eigene Skripte und das Energie-Management,
+  ohne Schaltfläche im Formular. `$BatteryId` ist die `deviceId` aus `TIBBERGR_GetFlexDevices`. **Achtung:** Bei
+  eingeschaltetem Smart-Modus steuert Tibber den Speicher selbst - die eigene Speichersteuerung muss dann ruhen.
+  Der Befehl gehört zur inoffiziellen App-API (aus dem Mitschnitt der eigenen App) und kann sich ändern.
+
 ## 2.16.0
 
 - **Einrichtungsassistent** (ab Symcon 9.1): Anbieter → Anmeldung → Zuhause bzw. Konto → Prüfung. Er öffnet
