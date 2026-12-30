@@ -7,7 +7,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Version 2.14.1."
+          "caption": "Version 2.15.0."
         },
         {
           "type": "Label",
@@ -15,7 +15,15 @@
         },
         {
           "type": "Label",
-          "caption": "Tibber Grid Rewards – provides the Grid Reward status (including the 'Delivering' signal) as variables. Requirement: participation in Grid Rewards with a supported device (e.g. Tesla). Complements the 'Tibber V.2' module (official API)."
+          "caption": "Electricity provider – delivers the end-customer price curve of your electricity provider for price-driven automations and the EMS. With Tibber it also provides the Grid Reward status (including the 'Delivering' signal) as variables (requirement: participation in Grid Rewards with a supported device, e.g. Tesla). With Octopus Energy (Germany) and Ostrom there is the price curve; Octopus additionally reports the planned charging periods of Intelligent Octopus. Choose your provider at the top of the form."
+        },
+        {
+          "type": "Label",
+          "caption": "── Other providers (Octopus Energy, Ostrom) ──"
+        },
+        {
+          "type": "Label",
+          "caption": "Choose the provider, click “Apply”, then “Sign in” in the panel “🔑 Provider access”. Octopus: email address and password of your Octopus account. Ostrom: client ID and client secret of a “Production Client” from the Ostrom developer portal. The access data is stored only inside this instance (not in the form fields) and is deleted with “Sign out”. These two providers are new and still being tested – please report what you observe in the forum thread. Grid Rewards, price breakdown, wallbox and rules exist only with Tibber. Pure spot-price providers (e.g. aWATTar) are not integrated here: they are covered by the exchange price module."
         },
         {
           "type": "Label",
@@ -100,6 +108,87 @@
       ]
     },
     {
+      "type": "Select",
+      "name": "Provider",
+      "caption": "Electricity provider",
+      "options": [
+        { "caption": "Tibber (with Grid Rewards)", "value": "tibber" },
+        { "caption": "Octopus Energy Germany (beta)", "value": "octopus" },
+        { "caption": "Ostrom (beta)", "value": "ostrom" }
+      ],
+      "onChange": "TIBBERGR_ProviderChanged($id, $Provider);"
+    },
+    {
+      "type": "ExpansionPanel",
+      "name": "PanelProvider",
+      "caption": "🔑 Provider access",
+      "expanded": true,
+      "visible": false,
+      "items": [
+        {
+          "type": "Label",
+          "name": "ProviderStatus",
+          "caption": "…"
+        },
+        {
+          "type": "RowLayout",
+          "items": [
+            {
+              "type": "PopupButton",
+              "caption": "🔑 Sign in …",
+              "popup": {
+                "caption": "Sign in",
+                "items": [
+                  {
+                    "type": "Label",
+                    "name": "ProviderLoginHint",
+                    "caption": "Enter the access data of your provider."
+                  },
+                  {
+                    "type": "ValidationTextBox",
+                    "name": "ProvUser",
+                    "caption": "Email"
+                  },
+                  {
+                    "type": "PasswordTextBox",
+                    "name": "ProvSecret",
+                    "caption": "Password"
+                  },
+                  {
+                    "type": "Button",
+                    "caption": "Sign in",
+                    "onClick": "echo TIBBERGR_ProviderLogin($id, $ProvUser, $ProvSecret);"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Button",
+              "caption": "🔄 Reload accounts and prices",
+              "onClick": "echo TIBBERGR_ProviderReload($id);"
+            },
+            {
+              "type": "Button",
+              "caption": "🚪 Sign out",
+              "onClick": "echo TIBBERGR_ProviderLogout($id);"
+            }
+          ]
+        },
+        {
+          "type": "Select",
+          "name": "ProviderAccount",
+          "caption": "Account / contract",
+          "options": [
+            { "caption": "Automatic (the only account)", "value": "0" }
+          ]
+        },
+        {
+          "type": "Label",
+          "caption": "The price curve is delivered as the end price including all taxes and levies, exactly as the provider supplies it. Where the provider names the energy share separately (Ostrom), it is passed on as “energyNet” (net, ct/kWh)."
+        }
+      ]
+    },
+    {
       "type": "CheckBox",
       "name": "Active",
       "caption": "Active"
@@ -128,11 +217,12 @@
     {
       "type": "ExpansionPanel",
       "name": "PanelPrice",
-      "caption": "💶 Price curve (official Tibber API)",
+      "caption": "💶 Price curve",
       "items": [
         {
           "type": "Label",
-          "caption": "Optional and independent of Grid Rewards above: provides the end-customer electricity price (including any time-variable grid fees) as a price curve for price-driven automations/EMS. This requires an access token from developer.tibber.com/settings/access-token – it is called “Personal Access Token” there. It is a separate access, NOT the app password from above."
+          "name": "PriceTokenIntro",
+          "caption": "Tibber: optional and independent of Grid Rewards above: provides the end-customer electricity price (including any time-variable grid fees) as a price curve for price-driven automations/EMS. This requires an access token from developer.tibber.com/settings/access-token – it is called “Personal Access Token” there. It is a separate access, NOT the app password from above."
         },
         {
           "type": "PasswordTextBox",
@@ -157,6 +247,7 @@
         },
         {
           "type": "Button",
+          "name": "PriceReloadButton",
           "caption": "Reload price home list",
           "onClick": "echo TIBBERGR_UpdatePriceHomes($id);"
         },
@@ -172,6 +263,7 @@
         },
         {
           "type": "Label",
+          "name": "PriceResolutionHint",
           "caption": "Since 1 October 2025 Tibber has billed quarter-hourly in Germany. “Automatic” requests the finer 15-minute prices and falls back to hourly values if the tariff does not provide them. Only change this if the automatic detection does not give the result you want."
         },
         {
@@ -623,6 +715,7 @@
     },
     {
       "type": "Label",
+      "name": "TileHint",
       "caption": "The tile display is provided by the separate module “TibberGridRewardTile” (its own instance). All tile settings (colors, font) are found there as well."
     },
     {
@@ -645,6 +738,7 @@
   "actions": [
     {
       "type": "Button",
+      "name": "BtnReloadHomes",
       "caption": "Reload home list",
       "onClick": "echo TIBBERGR_UpdateHomes($id);"
     },
@@ -668,17 +762,22 @@
     {
       "code": 201,
       "icon": "error",
-      "caption": "No credentials (email/password)"
+      "caption": "No credentials (email/password) or not signed in"
     },
     {
       "code": 202,
       "icon": "error",
-      "caption": "No home selected"
+      "caption": "No home or account selected"
     },
     {
       "code": 210,
       "icon": "error",
       "caption": "Login failed"
+    },
+    {
+      "code": 211,
+      "icon": "error",
+      "caption": "Provider not reachable or data not loaded"
     }
   ]
 }

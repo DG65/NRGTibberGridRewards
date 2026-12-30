@@ -50,7 +50,7 @@ $S['attrs'] = ['PriceApiTokenSecret' => 'tok', 'PriceCache' => json_encode(['fet
 $curve = $m->GetPriceCurve();
 expect('Preiskurve: zwei Slots geliefert', count($curve) === 2);
 expect('Preiskurve: contractType = price in JEDEM Slot', count(array_filter($curve, fn($s) => ($s['contractType'] ?? '') === 'price')) === 2);
-expect('Preiskurve: contractVersion 1.2 in jedem Slot, Major unverändert 1', count(array_filter($curve, fn($s) => ($s['contractVersion'] ?? '') === '1.2' && major($s['contractVersion']) === '1')) === 2);
+expect('Preiskurve: contractVersion 1.3 in jedem Slot, Major unverändert 1', count(array_filter($curve, fn($s) => ($s['contractVersion'] ?? '') === '1.3' && major($s['contractVersion']) === '1')) === 2);
 expect('Preiskurve: Kernfelder unverändert (start/end/price/basis/netzentgelt/level)',
     $curve[0]['start'] === 1794092400 && $curve[0]['end'] === 1794093300 && $curve[0]['price'] === 31.42
     && $curve[0]['basis'] === 'endkunde' && $curve[0]['netzentgelt'] === 'enthalten' && array_key_exists('level', $curve[0]) && $curve[0]['level'] === null);
@@ -65,7 +65,7 @@ expect('Preiskurve: ohne Abrufzeitpunkt bleibt das optionale updatedAt weg (kein
 $S['props']['DemoOverrideEnabled'] = true;
 $S['attrs']['DemoPriceCurve'] = json_encode([['start' => 1, 'end' => 2, 'price' => 10.0]]);
 $demo = $m->GetPriceCurve();
-expect('Preiskurve (Demo-Override): contractType = price, Version gesetzt', ($demo[0]['contractType'] ?? '') === 'price' && ($demo[0]['contractVersion'] ?? '') === '1.2');
+expect('Preiskurve (Demo-Override): contractType = price, Version gesetzt', ($demo[0]['contractType'] ?? '') === 'price' && ($demo[0]['contractVersion'] ?? '') === '1.3');
 $S['props']['DemoOverrideEnabled'] = false;
 
 // Leere Liste ohne Zugang
@@ -74,7 +74,7 @@ expect('Preiskurve ohne Zugang: leere Liste, kein Fehler', $m->GetPriceCurve() =
 
 // ---- GetTariffConfig ----
 $t = $m->GetTariffConfig();
-expect('Tarifkonfiguration: contractType = tariff oben, Version 1.2', ($t['contractType'] ?? '') === 'tariff' && ($t['contractVersion'] ?? '') === '1.2');
+expect('Tarifkonfiguration: contractType = tariff oben, Version 1.3', ($t['contractType'] ?? '') === 'tariff' && ($t['contractVersion'] ?? '') === '1.3');
 expect('Tarifkonfiguration: Felder unverändert vorhanden', isset($t['campaigns'], $t['netzGrundpreisDay'], $t['vat']));
 
 // ---- GetFlexDevices / GetActiveControls ----
@@ -87,8 +87,8 @@ $status = ['flexDevices' => [
 $S['attrs']['LastRealStatus'] = json_encode($status);
 $S['attrs']['LastRealStatusAt'] = time() - 30;
 $flex = $m->GetFlexDevices();
-expect('Flex-Geräte: zwei Einträge, contractType = flex in jedem, Version 1.2 (Major 1 unverändert)', count($flex) === 2
-    && count(array_filter($flex, fn($e) => ($e['contractType'] ?? '') === 'flex' && ($e['contractVersion'] ?? '') === '1.2' && major($e['contractVersion']) === '1')) === 2);
+expect('Flex-Geräte: zwei Einträge, contractType = flex in jedem, Version 1.3 (Major 1 unverändert)', count($flex) === 2
+    && count(array_filter($flex, fn($e) => ($e['contractType'] ?? '') === 'flex' && ($e['contractVersion'] ?? '') === '1.3' && major($e['contractVersion']) === '1')) === 2);
 expect('Flex-Geräte: Feld type (vehicle|battery) bleibt daneben unverändert', $flex[0]['type'] === 'vehicle' && $flex[1]['type'] === 'battery' && $flex[0]['deviceId'] === 'v-1');
 expect('Flex-Geräte: bestehende Batterie-Felder unverändert (make, isSmartModeEnabled bool)', $flex[1]['make'] === 'X' && $flex[1]['isSmartModeEnabled'] === false && $flex[0]['isSmartModeEnabled'] === null);
 expect('Flex-Geräte: state als Rohwert je Eintrag (delivering / available)', $flex[0]['state'] === 'delivering' && $flex[1]['state'] === 'available', json_encode([$flex[0]['state'], $flex[1]['state']]));
@@ -107,8 +107,8 @@ expect('Flex-Geräte: ohne bekannten Statusempfang bleibt updatedAt weg (nichts 
 $S['attrs']['LastRealStatusAt'] = time() - 30;
 $S['attrs']['LastRealStatus'] = json_encode($status);
 $act = $m->GetActiveControls();
-expect('Aktive Steuerung: nur das gerade liefernde Gerät, contractType = flex, Version 2.1 (Major 2 unverändert)', count($act) === 1
-    && ($act[0]['contractType'] ?? '') === 'flex' && ($act[0]['contractVersion'] ?? '') === '2.1' && major($act[0]['contractVersion']) === '2', json_encode($act));
+expect('Aktive Steuerung: nur das gerade liefernde Gerät, contractType = flex, Version 2.2 (Major 2 unverändert)', count($act) === 1
+    && ($act[0]['contractType'] ?? '') === 'flex' && ($act[0]['contractVersion'] ?? '') === '2.2' && major($act[0]['contractVersion']) === '2', json_encode($act));
 expect('Aktive Steuerung: Felder unverändert (managedBy, deviceId als string)', ($act[0]['managedBy'] ?? '') === 'tibber' && $act[0]['deviceId'] === 'v-1' && $act[0]['type'] === 'vehicle');
 
 // ---- reine Funktionen tragen KEINEN contractType ----

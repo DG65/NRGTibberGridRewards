@@ -3,7 +3,7 @@
 # TibberGridRewards for Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Module Version](https://img.shields.io/badge/Module_Version-2.14.1-blue)
+![Module Version](https://img.shields.io/badge/Module_Version-2.15.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -24,10 +24,16 @@ trigger your own automations.
 > **and** – optionally, using a separate access token – the end-customer price curve
 > (`TIBBERGR_GetPriceCurve()`, see [Price curve for price-driven automations](#price-curve-for-price-driven-automations)).
 
+> **From 2.15.0: NRG-Stack Electricity Provider.** The module is no longer limited to Tibber: Octopus
+> Energy Germany and Ostrom can be chosen as provider (testing phase, see
+> [More electricity providers](#more-electricity-providers)). The name of the functions (`TIBBERGR_…`) and
+> all contracts stay; existing Tibber instances keep working unchanged.
+
 ---
 
 ## Table of contents
 
+- [More electricity providers](#more-electricity-providers)
 - [What are Tibber Grid Rewards?](#what-are-tibber-grid-rewards)
 - [How the module works](#how-the-module-works)
 - [Requirements](#requirements)
@@ -45,6 +51,45 @@ trigger your own automations.
 - [Technical details](#technical-details)
 - [Disclaimer](#disclaimer)
 - [License](#license)
+
+---
+
+## More electricity providers
+
+Per instance you choose **one** provider at the top of the form. All of them deliver the same price curve
+(`TIBBERGR_GetPriceCurve()`, contract 1.3) – always as the **end price** exactly as the provider states it,
+in ct/kWh gross (with Tibber, a time-variable grid fee such as §14a module 3 is already in the price).
+
+| Provider | Sign-in | Delivers | Status |
+|---|---|---|---|
+| **Tibber** | app access (Grid Rewards) and access token (price curve) | Grid Rewards, price curve, price breakdown, wallbox, rules | proven |
+| **Octopus Energy Germany** | email and password of the Octopus account | price curve (dynamic, time-of-use or fixed), planned charging periods of Intelligent Octopus | **testing** |
+| **Ostrom** | client ID and client secret of a “Production Client” from the Ostrom developer portal | price curve with taxes and levies, net energy share (`energyNet`) | **testing** |
+
+**Setup (Octopus/Ostrom):** choose the provider → “Apply” → in the panel “🔑 Provider access” click
+“Sign in …” → enter the access data. The access data is **not** kept in a form field but only inside the
+instance; “Sign out” deletes it. If the access has several accounts or contracts you pick one. If a sign-in
+is ever rejected (e.g. password changed), the module does **not** keep trying automatically (to avoid an
+account lock) but waits for a new sign-in.
+
+**Octopus: Intelligent Octopus.** When Octopus plans charging of a vehicle or battery,
+`TIBBERGR_GetActiveControls()` reports the device while the planned charging period runs
+(`managedBy = octopus`); `TIBBERGR_GetFlexDevices()` lists all devices of the account. As with Tibber, the
+EMS can thus tell that the provider is charging right now.
+
+**Tibber only:** Grid Rewards, price breakdown (grid fee/§14a), wallbox power, rules, simulation,
+`SetVehicleSetting`, `DecomposePrice`. With Octopus/Ostrom these parts are hidden in the form; the functions
+answer with a clear “Tibber only”.
+
+**Not integrated:** pure exchange-price providers such as aWATTar or Rabot. Their prices are exchange prices and
+are already covered by the NRG-Stack exchange price module.
+
+**Testing phase:** the integrations are built from the interface descriptions and checked with replicated
+answers (`.tools/test-providers.php`), but not yet against real Octopus or Ostrom accounts. Feedback (including
+“works”) is welcome in the forum thread.
+
+**Note:** Octopus/Ostrom instances still carry the unused WebSocket client as parent; it is set inactive and can
+be deleted.
 
 ---
 

@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.15.0
+
+- **Weitere Stromanbieter: Octopus Energy Deutschland und Ostrom (Erprobung)** und neuer Name
+  **„NRG-Stack Stromanbieter“** (Anlass: Idee aus der EMS-Sitzung, 30.12.2026). Ein Modul, ein
+  Anbieter je Instanz; **Tibber bleibt der Standard**, bestehende Instanzen laufen unverändert weiter.
+  GUID, Präfix `TIBBERGR_`, Idents, Variablen und alle Funktionsnamen bleiben unverändert, es ist nur
+  die Bezeichnung (Bibliothek, Typ-Spalte, Store-Text) neu.
+  - Neue Eigenschaft `Provider` (`tibber` | `octopus` | `ostrom`) und `ProviderAccount` (Kontowahl, nur wenn
+    mehrere Konten da sind). Anmeldung über ein **Anmeldefenster** (SUITE.md 9l): die Zugangsdaten stehen
+    nie in einer Eigenschaft, nur in Attributen (`ProviderUser`/`ProviderSecret`), „Abmelden“ löscht sie.
+  - **Octopus Energy (Kraken, GraphQL):** E-Mail/Passwort, Token ohne Präfix im Kopf, Konto automatisch,
+    Preiskurve des aktiven Vertrags (dynamisch über die Prognose, Zeittarif über die Zeitregeln, sonst
+    fester Preis), zusätzlich die **geplanten Ladeabschnitte von Intelligent Octopus** über
+    `GetActiveControls()`/`GetFlexDevices()` (Timer 5 Minuten). Bei abgelehnter Anmeldung keine weiteren
+    automatischen Versuche (Kontosperre vermeiden), erst nach neuer Anmeldung wieder.
+  - **Ostrom:** Client-ID/Client-Secret (OAuth2 Client Credentials), Vertrag samt Postleitzahl, Spotpreise mit
+    Steuern und Abgaben, Auflösung wie bei Tibber (`PriceResolution`: Viertelstunden, sonst Stunden).
+  - Nur bei Tibber: Grid Rewards, Preiszerlegung, Wallbox, Regeln, Simulation, `SetVehicleSetting`,
+    `DecomposePrice`. Andere Anbieter bekommen dafür saubere „nur Tibber“-Antworten; im Formular sind diese Teile
+    ausgeblendet.
+  - **Verträge, rein additiv:** `GetPriceCurve` 1.2 → **1.3** (je Slot `provider`, `vat` immer, neu **`energyNet`** =
+    Energieanteil NETTO in ct/kWh; bei Tibber gleich `tibberEnergy`, bei Ostrom der Börsenpreis netto, fehlt
+    er beim Anbieter, fehlt das Feld - nie 0), `GetTariffConfig` 1.2 → **1.3** (`provider`), `GetActiveControls`
+    2.1 → **2.2** (`managedBy` = Anbieter-Kennung `tibber` | `octopus`), `GetFlexDevices` 1.2 → **1.3**
+    (`provider`). Der Preis ist immer der Endpreis, wie ihn der Anbieter liefert.
+  - Reine Börsenpreis-Anbieter (aWATTar, Rabot) sind bewusst nicht eingebunden: das deckt das Modul für den
+    Börsenpreis ab.
+  - Die Anbieter-Antworten sind aus den Schnittstellenbeschreibungen nachgebaut, **nicht an einem echten Octopus-
+    oder Ostrom-Konto geprüft** - deshalb Erprobung, Tester gesucht.
+  - Ein nicht benutzter WebSocket-Client (Elternteil) bleibt bei Octopus/Ostrom-Instanzen bestehen, er wird
+    inaktiv gestellt und kann gelöscht werden.
+- Neue Bausteine `libs/OctopusDE.php` und `libs/OstromDE.php` (reine Klassen, HTTP eingespeist) und Prüfstand
+  `.tools/test-providers.php` (66 Prüfungen: Anfrageform, Auswertung, Anmeldeablauf, Sperre, Verträge, Formular).
+
 ## 2.14.1
 
 - **Preiskurve: Ein kurzer Aussetzer macht aus Viertelstunden keine Stunden mehr** (Live-Fall

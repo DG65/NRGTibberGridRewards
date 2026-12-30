@@ -31,9 +31,12 @@ keine lückenlose Abdeckung an.
 | `basis` | string | Art des Preises: `endkunde` (voller Verbraucherpreis) oder `spot` (Börsenpreis) |
 | `netzentgelt` | string | `enthalten` oder `fehlt` |
 | `level` | null | Bewusst immer `null`: Die Einstufung „günstig/teuer“ trifft der Konsument einheitlich |
-| `contractVersion` | string | `Major.Minor`, derzeit `1.2` |
+| `contractVersion` | string | `Major.Minor`, derzeit `1.3` (1.2 ist weiterhin gültig, gleiche Major) |
 | `contractType` | string | immer `price` |
 | `updatedAt` | int | *optional:* Unix-Sekunden, wann das Modul die Kurve zuletzt von der Quelle geholt hat (Frischemarke) |
+| `provider` | string | *seit 1.3:* Anbieter-Kennung (`tibber`, `octopus`, `ostrom` …) |
+| `vat` | float | *seit 1.3:* Mehrwertsteuersatz in % (z. B. 19) |
+| `energyNet` | float | *seit 1.3, optional:* Energieanteil NETTO in ct/kWh ohne MwSt. Nennt die Quelle keinen Energieanteil, das Feld **weglassen, nie 0** |
 
 Optionale, quellenspezifische Zusatzfelder sind erlaubt (Tibber: `level_tibber`, `components`; Börsenpreis:
 `quelle`, `aufloesung`). Konsumenten dürfen sie ignorieren.
@@ -91,7 +94,10 @@ One entry per period (hour or quarter hour). Gaps are allowed; consumers do not 
 | `basis` | string | Kind of price: `endkunde` (full consumer price) or `spot` (exchange price) |
 | `netzentgelt` | string | `enthalten` (included) or `fehlt` (missing) |
 | `level` | null | Deliberately always `null`: the consumer classifies “cheap/expensive” uniformly |
-| `contractVersion` | string | `major.minor`, currently `1.2` |
+| `contractVersion` | string | `major.minor`, currently `1.3` (1.2 remains valid, same major) |
+| `provider` | string | *since 1.3:* provider id (`tibber`, `octopus`, `ostrom` …) |
+| `vat` | float | *since 1.3:* VAT rate in % (e.g. 19) |
+| `energyNet` | float | *since 1.3, optional:* energy share NET in ct/kWh without VAT. If the source names no energy share, **omit the field, never 0** |
 | `contractType` | string | always `price` |
 | `updatedAt` | int | *optional:* Unix seconds of when the module last fetched the curve from its source (freshness marker) |
 

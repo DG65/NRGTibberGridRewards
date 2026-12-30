@@ -1,7 +1,7 @@
 # TibberGridRewards für Symcon
 
 ![Symcon](https://img.shields.io/badge/Symcon-PHPModul-blue)
-![Modul Version](https://img.shields.io/badge/Modul_Version-2.14.1-blue)
+![Modul Version](https://img.shields.io/badge/Modul_Version-2.15.0-blue)
 ![Symcon Version](https://img.shields.io/badge/Symcon_Version-9.0%2B-blue)
 ![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-lightgrey)
 [![Check Style](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml/badge.svg)](https://github.com/DG65/NRGTibberGridRewards/actions/workflows/check-style.yml)
@@ -25,10 +25,16 @@ eigene Automationen auslösen lassen.
 > **und** – optional, über einen eigenen Zugangsschlüssel – die Endkunden-Preiskurve
 > (`TIBBERGR_GetPriceCurve()`, siehe [Preiskurve für preisgetriebene Automationen](#preiskurve-für-preisgetriebene-automationen)).
 
+> **Ab 2.15.0: NRG-Stack Stromanbieter.** Das Modul liest nicht mehr nur Tibber: Octopus Energy
+> Deutschland und Ostrom sind als Anbieter wählbar (Erprobung, siehe
+> [Weitere Stromanbieter](#weitere-stromanbieter)). Der Name, die Funktionen (`TIBBERGR_…`) und alle
+> Verträge bleiben; bestehende Tibber-Instanzen laufen unverändert weiter.
+
 ---
 
 ## Inhaltsverzeichnis
 
+- [Weitere Stromanbieter](#weitere-stromanbieter)
 - [Was sind Tibber Grid Rewards?](#was-sind-tibber-grid-rewards)
 - [Funktionsweise des Moduls](#funktionsweise-des-moduls)
 - [Voraussetzungen](#voraussetzungen)
@@ -46,6 +52,45 @@ eigene Automationen auslösen lassen.
 - [Technische Details](#technische-details)
 - [Haftungsausschluss](#haftungsausschluss)
 - [Lizenz](#lizenz)
+
+---
+
+## Weitere Stromanbieter
+
+Je Instanz wählst du oben im Formular **einen** Anbieter. Alle liefern dieselbe Preiskurve
+(`TIBBERGR_GetPriceCurve()`, Vertrag 1.3) – immer als **Endpreis**, wie ihn der Anbieter angibt, in ct/kWh
+brutto (bei Tibber ist ein evtl. zeitvariables Netzentgelt, z. B. §14a Modul 3, schon im Preis).
+
+| Anbieter | Anmeldung | Liefert | Stand |
+|---|---|---|---|
+| **Tibber** | App-Zugang (Grid Rewards) und Zugangsschlüssel (Preiskurve) | Grid Rewards, Preiskurve, Preiszerlegung, Wallbox, Regeln | bewährt |
+| **Octopus Energy Deutschland** | E-Mail und Passwort des Octopus-Kontos | Preiskurve (dynamisch, Zeittarif oder fest), geplante Ladeabschnitte von Intelligent Octopus | **Erprobung** |
+| **Ostrom** | Client-ID und Client-Secret eines „Production Client“ aus dem Ostrom-Entwicklerportal | Preiskurve mit Steuern und Abgaben, Energieanteil netto (`energyNet`) | **Erprobung** |
+
+**Einrichtung (Octopus/Ostrom):** Anbieter wählen → „Übernehmen“ → im Panel „🔑 Zugang zum Anbieter“ auf
+„Anmelden …“ → Zugangsdaten eintragen. Die Zugangsdaten stehen **nicht** in einem Formularfeld, sondern
+nur innerhalb der Instanz; „Abmelden“ löscht sie. Hat der Zugang mehrere Konten bzw. Verträge, wählst du
+eines. Wird die Anmeldung einmal abgelehnt (z. B. Passwort geändert), versucht das Modul **nicht**
+automatisch weiter (Kontosperre vermeiden), sondern wartet auf eine neue Anmeldung.
+
+**Octopus: Intelligent Octopus.** Plant Octopus das Laden eines Fahrzeugs oder Speichers, meldet
+`TIBBERGR_GetActiveControls()` das Gerät, solange der geplante Ladeabschnitt läuft (`managedBy = octopus`);
+`TIBBERGR_GetFlexDevices()` listet alle Geräte des Kontos. Das EMS kann so – wie bei Tibber – erkennen, dass
+der Anbieter gerade selbst lädt.
+
+**Was nur Tibber kann:** Grid Rewards, Preiszerlegung (Netzentgelt/§14a), Wallbox-Leistung, Regeln,
+Simulation, `SetVehicleSetting`, `DecomposePrice`. Bei Octopus/Ostrom sind diese Teile im Formular
+ausgeblendet; die Funktionen antworten mit einem klaren „nur Tibber“.
+
+**Nicht eingebunden:** reine Börsenpreis-Anbieter wie aWATTar oder Rabot. Deren Preise sind Börsenpreise und
+stehen schon im NRG-Stack-Modul für den Börsenpreis.
+
+**Wichtig zur Erprobung:** Die Anbindungen sind aus den Schnittstellenbeschreibungen gebaut und mit
+nachgebauten Antworten geprüft (`.tools/test-providers.php`), aber noch nicht an echten Octopus- oder
+Ostrom-Konten. Rückmeldungen (auch „läuft“) bitte im Forum-Thread.
+
+**Hinweis:** Octopus-/Ostrom-Instanzen tragen weiterhin den (nicht benutzten) WebSocket-Client als
+Elternteil; er wird inaktiv gestellt und kann gelöscht werden.
 
 ---
 

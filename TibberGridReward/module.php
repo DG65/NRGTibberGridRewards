@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+// Anbindungen weiterer Stromanbieter (seit 2.15.0): reine Klassen ohne Symcon-Abhängigkeit, im Ordner libs
+require_once __DIR__ . '/../libs/OctopusDE.php';
+require_once __DIR__ . '/../libs/OstromDE.php';
+
 /**
  * TibberGridReward
  *
@@ -50,12 +54,12 @@ class TibberGridReward extends IPSModule
 
     // Vertragsversionen "Major.Minor" (Verbund-Konvention, SUITE.md im EMS-Repo). Kompatibilität nur
     // innerhalb derselben Major; Major NUR bei Bruch, Minor bei additiver Erweiterung.
-    private const CONTRACT_PRICECURVE     = '1.2'; // 1.0 Basis-Kurve, 1.1 + components/vat/tibberEnergy/tibberTax, 1.2 + contractType
-    private const CONTRACT_TARIFFCONFIG   = '1.2'; // 1.0 fixe Positionen, 1.1 + campaigns, 1.2 + contractType
-    private const CONTRACT_ACTIVECONTROLS = '2.1'; // 1.0 deviceId immer 0 (int), 2.0 = echte Tibber-vehicleId/batteryId (string), 2.1 + contractType
+    private const CONTRACT_PRICECURVE     = '1.3'; // 1.0 Basis-Kurve, 1.1 + components/vat/tibberEnergy/tibberTax, 1.2 + contractType, 1.3 + provider/energyNet, vat immer
+    private const CONTRACT_TARIFFCONFIG   = '1.3'; // 1.0 fixe Positionen, 1.1 + campaigns, 1.2 + contractType, 1.3 + provider
+    private const CONTRACT_ACTIVECONTROLS = '2.2'; // 1.0 deviceId immer 0 (int), 2.0 = echte Tibber-vehicleId/batteryId (string), 2.1 + contractType, 2.2 managedBy = Anbieter
     private const CONTRACT_SETVEHICLESETTING = '1.0';
     private const CONTRACT_DECOMPOSEPRICE = '1.0';
-    private const CONTRACT_FLEXDEVICES = '1.2'; // 1.0 Basis, 1.1 + contractType, 1.2 + state/stateReason/updatedAt
+    private const CONTRACT_FLEXDEVICES = '1.3'; // 1.0 Basis, 1.1 + contractType, 1.2 + state/stateReason/updatedAt, 1.3 + provider
 
     // Selbstbeschreibung der Verträge (SUITE.md "Fremdanbindung: Module anderer Autoren", 20.11.2026):
     // `contractType` benennt die Art der Quelle, damit Konsumenten (EMS) Verträge auch ohne Kenntnis
@@ -67,7 +71,15 @@ class TibberGridReward extends IPSModule
 
     // Formular-Konvention (SUITE.md "Einheitliche Formular-Optik") - NEWS_VERSION bei jedem
     // Release mit nutzerrelevanten Änderungen synchron zur library.json-Version halten.
-    private const NEWS_VERSION = '2.14.1';
+    private const NEWS_VERSION = '2.15.0';
+
+    // Stromanbieter (seit 2.15.0). 'tibber' ist der bisherige Betrieb und bleibt die Voreinstellung.
+    private const PROVIDERS = ['tibber', 'octopus', 'ostrom'];
+    // Intelligent Octopus: geplante Ladeabschnitte alle 5 Minuten abfragen (Preise: alle 20 Minuten)
+    private const PROVIDER_DISPATCH_MS = 300000;
+    // Elemente des Formulars, die nur für Tibber gelten (Grid Rewards, Tarifzerlegung, Zugangsschlüssel)
+    private const TIBBER_ONLY_ELEMENTS = ['Active', 'Email', 'Password', 'Home_ID', 'PanelTariff', 'PanelWallbox', 'PanelRules', 'PanelSim',
+        'PriceTokenIntro', 'PriceApiToken', 'PriceHomeStatus', 'PriceHomeID', 'PriceReloadButton', 'TileHint', 'BtnReloadHomes'];
     private const FORUM_THREAD_URL = 'https://community.symcon.de/t/modul-tibber-grid-rewards-grid-reward-signal-wallbox-ems-aufbereitung-fuer-ip-symcon/143996';
 
     // Verbund-Konvention "Über dieses Modul" (SUITE.md Punkt 5) - main trägt seit 2.9.3 den
@@ -260,6 +272,21 @@ class TibberGridReward extends IPSModule
         // true, solange 'auto' wegen fehlender Viertelstunden ausweicht - für genau eine Warnung je Aussetzer
         $this->RegisterAttributeBoolean('PriceFallbackActive', false);
 
+        // Stromanbieter (seit 2.15.0): 'tibber' (bisheriger Betrieb), 'octopus', 'ostrom'. Zugangsdaten der
+        // weiteren Anbieter kommen NICHT über Eigenschaften, sondern über das Anmeldefenster (SUITE.md 9l) und
+        // liegen nur in Attributen. Die Eigenschaft ProviderAccount hält nur die eigene Kontowahl.
+        $this->RegisterPropertyString('Provider', 'tibber');
+        $this->RegisterPropertyString('ProviderAccount', '0');
+        $this->RegisterAttributeString('ProviderUser', '');
+        $this->RegisterAttributeString('ProviderSecret', '');
+        $this->RegisterAttributeString('ProviderSession', '{}');     // {token, exp}
+        $this->RegisterAttributeString('ProviderAccounts', '[]');    // [{id, label, zip}]
+        $this->RegisterAttributeString('ProviderError', '');         // Klartext des letzten Fehlers ('' = in Ordnung)
+        $this->RegisterAttributeBoolean('ProviderLoginBlocked', false); // nach abgelehnter Anmeldung keine automatischen Versuche
+        $this->RegisterAttributeString('ProviderInfo', '{}');        // {product, devices:[...], flexAt}
+        $this->RegisterAttributeString('ProviderDispatches', '[]');  // geplante Ladeabschnitte (Intelligent Octopus)
+        $this->RegisterAttributeString('ProviderCacheFor', 'tibber'); // zu welchem Anbieter PriceCache gehört
+
         $this->RegisterMessage(0, IPS_KERNELMESSAGE);
 
         // Timer
@@ -275,6 +302,8 @@ class TibberGridReward extends IPSModule
         // Eigener Timer, weil das Abfrage-Raster (20 min) sonst den Zeitpunkt des Preiswechsels
         // verschmieren würde – für eine Rechnungsprüfung ist die exakte Stunde entscheidend.
         $this->RegisterTimer('PriceTick', 0, 'TIBBERGR_PriceTick($_IPS[\'TARGET\']);');
+        // Geplante Ladeabschnitte des Anbieters (Intelligent Octopus), alle 5 Minuten
+        $this->RegisterTimer('ProviderDispatch', 0, 'TIBBERGR_ProviderDispatchRefresh($_IPS[\'TARGET\']);');
     }
 
     public function Destroy()
@@ -369,7 +398,24 @@ class TibberGridReward extends IPSModule
         // wenn "Active" aus ist oder keine App-Zugangsdaten hinterlegt sind.
         $this->ApplyPriceChanges();
 
-        if (!$this->ReadPropertyBooleanSafe('Active')) {
+        // Anderer Stromanbieter als Tibber: Grid Rewards gibt es dort nicht. Den Zustand setzt
+        // ApplyPriceChanges() (-> ProviderApplyState); hier nur die Tibber-Teile stilllegen.
+        if ($this->ActiveProvider() !== 'tibber') {
+            $this->SetTimerInterval('TokenRefresh', 0);
+            $this->SetTimerInterval('StartWatchdog', 0);
+            $this->SetTimerInterval('ReloginSequence', 0);
+            $this->SetTimerInterval('WsReconnect', 0);
+            $this->SetTimerInterval('EnergyTick', 0);
+            $this->WriteAttributeInteger('WsFehler', 0);
+            // war die Verbindung zu Tibber noch offen (Wechsel des Anbieters), den WebSocket-Client schließen
+            $parentId = (int) (@IPS_GetInstance($this->InstanceID)['ConnectionID'] ?? 0);
+            if ($parentId > 0 && @IPS_InstanceExists($parentId) && @IPS_GetProperty($parentId, 'Active')) {
+                $this->UpdateConfigurationForParent();
+            }
+            return;
+        }
+
+        if (!$this->GridRewardsEnabled()) {
             $this->SetTimerInterval('TokenRefresh', 0);
             $this->SetTimerInterval('StartWatchdog', 0);
             $this->SetTimerInterval('ReloginSequence', 0);
@@ -436,6 +482,7 @@ class TibberGridReward extends IPSModule
             'type' => 'ExpansionPanel', 'name' => 'PurposeIntroPanel', 'expanded' => true,
             'caption' => '👋  What is this module for?',
             'items' => [
+                ['type' => 'Label', 'caption' => 'Electricity provider: besides Tibber (price curve and Grid Rewards) the module can read the price curve of Octopus Energy Germany and Ostrom (beta). Choose your provider at the top of the form. Everything about Grid Rewards below applies to Tibber only.'],
                 ['type' => 'Label', 'caption' => 'Tibber Grid Rewards shows when Tibber itself controls your vehicle or home battery (Grid Rewards) — as Symcon variables you can use for your own automations. It deliberately complements the “Tibber V.2” module, which covers your consumption/live measurement.'],
                 ['type' => 'Label', 'caption' => 'The benefit: your EMS or your own automations learn when Tibber is currently rewarding grid surplus (your car/battery charges from the grid) or relieving grid shortage (curtailment) — and can react to it instead of working against Tibber.'],
                 ['type' => 'Label', 'caption' => 'Optional, independent of Grid Rewards: the complete Tibber end-customer price curve for price-driven automations, and setting a departure time/charge target preference directly in Tibber’s own smart charging.'],
@@ -460,6 +507,7 @@ class TibberGridReward extends IPSModule
             'type' => 'ExpansionPanel', 'name' => 'NewsPanel', 'expanded' => true,
             'caption' => '🆕  New in this version',
             'items' => [
+                ['type' => 'Label', 'caption' => '• 🆕 New: more electricity providers. Besides Tibber the module now reads the price curve of Octopus Energy Germany and Ostrom (both still in beta - please report what you observe). Octopus also reports the planned charging periods of Intelligent Octopus. Choose the provider at the top of the form; Grid Rewards, price breakdown, wallbox and rules remain Tibber-only. The module is now called “NRG-Stack Electricity Provider”; existing Tibber instances keep working unchanged.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Price curve: with “Automatic”, a brief outage of the quarter-hourly query no longer replaces the quarter-hourly curve with hourly values.'],
                 ['type' => 'Label', 'caption' => '• 🔧 Price curve: if loading the home list fails, the form now says why (access token rejected, no connection, no home for this access) instead of only “no home found”. Spaces copied along with the access token are removed, and an existing list is kept.'],
                 ['type' => 'Label', 'caption' => '• 📈 Archiving: the module no longer enables archiving of the price by itself. The tick “Archive price history” is replaced by the button “📈 Enable archiving of the price” in the panel “Price curve” (Symcon store guideline: logging belongs to the user). Archiving that is already running is not affected.'],
@@ -733,6 +781,9 @@ class TibberGridReward extends IPSModule
             unset($element);
         };
         $patch($form['elements']);
+
+        // Anbieter-Teile: Sichtbarkeit, Kontoauswahl, Statuszeile (zuletzt, damit die Sichtbarkeit Vorrang hat)
+        $this->ApplyProviderToForm($form);
 
         return json_encode($form);
     }
@@ -1204,6 +1255,20 @@ class TibberGridReward extends IPSModule
         $this->MaintainVariable('CurrentPrice', $this->Translate('Current price'), VARIABLETYPE_FLOAT, 'Tibber.PricePerKWh', 100, true);
         $this->MaintainVariable('CurrentPriceLevel', $this->Translate('Current price level'), VARIABLETYPE_STRING, '', 101, true);
 
+        // Die gespeicherte Preiskurve gehört zu genau einem Anbieter: nach einem Wechsel nicht weiterverwenden.
+        $provider = $this->ActiveProvider();
+        if ($this->ReadAttributeStringSafe('ProviderCacheFor') !== $provider) {
+            $this->WriteAttributeString('PriceCache', '{}');
+            $this->WriteAttributeBoolean('PriceFallbackActive', false);
+            $this->WriteAttributeString('ProviderCacheFor', $provider);
+            $this->WriteAttributeString('ProviderDispatches', '[]');
+            $this->WriteAttributeString('ProviderInfo', '{}');
+        }
+        if ($provider !== 'tibber') {
+            $this->ProviderApplyState();
+            return;
+        }
+
         $token = $this->GetPriceApiToken();
         if ($token === '') {
             $this->SetTimerInterval('PriceRefresh', 0);
@@ -1321,10 +1386,19 @@ class TibberGridReward extends IPSModule
     /** Timer-Callback: Preiskurve neu abfragen (alle 20 Minuten, siehe Create()). */
     public function PriceRefresh(): void
     {
-        if ($this->GetPriceApiToken() === '' || $this->EffectivePriceHomeId() === '0') {
+        if (!$this->PriceSourceReady()) {
             return;
         }
         $this->FetchAndCachePriceCurve();
+    }
+
+    /** Ist für den gewählten Anbieter alles da, um eine Preiskurve abzufragen (Zugangsschlüssel/Anmeldung und Zuhause/Konto)? */
+    private function PriceSourceReady(): bool
+    {
+        if ($this->ActiveProvider() !== 'tibber') {
+            return $this->ReadAttributeStringSafe('ProviderUser') !== '' && $this->EffectiveProviderAccount() !== '0';
+        }
+        return $this->GetPriceApiToken() !== '' && $this->EffectivePriceHomeId() !== '0';
     }
 
     /**
@@ -1441,6 +1515,9 @@ class TibberGridReward extends IPSModule
      */
     private function FetchAndCachePriceCurve(): bool
     {
+        if ($this->ActiveProvider() !== 'tibber') {
+            return $this->FetchProviderPriceCurve();
+        }
         $token = $this->GetPriceApiToken();
         $homeId = $this->EffectivePriceHomeId();
         if ($token === '' || $homeId === '0') {
@@ -1474,13 +1551,26 @@ class TibberGridReward extends IPSModule
             return false;
         }
 
+        return $this->StorePriceSlots($slots, $usedResolution, $fallback);
+    }
+
+    /**
+     * Legt eine frisch abgefragte Preiskurve in den Zwischenspeicher (gemeinsam für alle Anbieter): bei
+     * Ausweichen von Viertelstunden auf Stunden bleiben vorhandene Viertelstunden erhalten, danach wird
+     * der aktuelle Slot übernommen und der Takt auf den nächsten Slot-Wechsel gesetzt.
+     *
+     * @param string $usedResolution 'viertelstündlich' | 'stündlich' | '' (ohne Bedeutung, z. B. Tagespreise)
+     * @param bool $fallback 'auto': Viertelstunden nicht bekommen, Stundenabfrage genommen
+     */
+    private function StorePriceSlots(array $slots, string $usedResolution, bool $fallback): bool
+    {
         $keepCache = false;
         if ($fallback) {
             // Ein kurzer Aussetzer der Viertelstunden-Abfrage darf eine vorhandene Viertelstundenkurve
             // nicht durch Stundenwerte ersetzen (Live-Fall 08.12.2026, 00:02 Uhr).
             [$slots, $keptDays, $added] = $this->MergeHourlyFallback($slots, $this->GetCachedPriceSlots());
             if ($keptDays > 0 && !$this->ReadAttributeBooleanSafe('PriceFallbackActive')) {
-                $this->LogMessage($this->Translate('Quarter-hourly prices could not be loaded from Tibber - existing quarter-hourly values are kept, hourly values only fill days without data. It is tried again at the next fetch.'), KL_WARNING);
+                $this->LogMessage(sprintf($this->Translate('Quarter-hourly prices could not be loaded from %s - existing quarter-hourly values are kept, hourly values only fill days without data. It is tried again at the next fetch.'), $this->ProviderName()), KL_WARNING);
                 $this->WriteAttributeBoolean('PriceFallbackActive', true);
             }
             $keepCache = !$added; // nichts Neues: Cache samt Abrufzeitpunkt unverändert lassen
@@ -1663,7 +1753,7 @@ class TibberGridReward extends IPSModule
             return $demo;
         }
 
-        if ($this->GetPriceApiToken() === '' || $this->EffectivePriceHomeId() === '0') {
+        if (!$this->PriceSourceReady()) {
             return [];
         }
         $cache = json_decode($this->ReadAttributeStringSafe('PriceCache'), true);
@@ -1688,7 +1778,9 @@ class TibberGridReward extends IPSModule
         // oben frisch aus dem Cache gelesen. Fehlt er (0), bleibt das optionale Feld weg.
         $cacheNow = json_decode($this->ReadAttributeStringSafe('PriceCache'), true);
         $updatedAt = is_array($cacheNow) ? (int) ($cacheNow['fetchedAt'] ?? 0) : 0;
-        $tariff = $this->ReadPropertyBooleanSafe('TariffEnabled');
+        // Tarifzerlegung (§14a, Netzentgelte) gibt es nur für Tibber; die Werte im Formular sind Tibber-Tarifwerte
+        $tariff = $this->ActiveProvider() === 'tibber' && $this->ReadPropertyBooleanSafe('TariffEnabled');
+        $provider = $this->ActiveProvider();
         // contractVersion additiv JE SLOT (nicht als Top-Level-Feld): GetPriceCurve liefert eine
         // Liste, ein Top-Level-Schlüssel bräche die Iteration der Konsumenten. Auf leerer Liste fehlt
         // die Version - ein Konsument liest sie aus einem beliebigen Slot (oder aus GetTariffConfig).
@@ -1697,6 +1789,15 @@ class TibberGridReward extends IPSModule
         foreach ($slots as &$slot) {
             $slot['contractVersion'] = self::CONTRACT_PRICECURVE;
             $slot['contractType'] = self::CONTRACT_TYPE_PRICE;
+            $slot['provider'] = $provider;
+            // Energieanteil netto (ct/kWh, ohne Mehrwertsteuer), anbieterneutral. Fehlt er, bleibt das Feld weg
+            // (nie 0): bei Tibber ist es dasselbe wie tibberEnergy, auch für Slots aus älterem Zwischenspeicher.
+            if (!isset($slot['energyNet']) && isset($slot['tibberEnergy']) && $slot['tibberEnergy'] !== null) {
+                $slot['energyNet'] = $slot['tibberEnergy'];
+            }
+            if (!isset($slot['vat'])) {
+                $slot['vat'] = self::VAT_PERCENT;
+            }
             if ($updatedAt > 0) {
                 $slot['updatedAt'] = $updatedAt;
             }
@@ -1755,9 +1856,29 @@ class TibberGridReward extends IPSModule
      */
     public function GetTariffConfig(): array
     {
+        // Andere Anbieter als Tibber: Die fixen Positionen (Netz-Grundpreis, §14a, Tibber-Grundgebühr, Aktionen)
+        // sind Tibber-Tarifwerte aus dem Formular und gelten dort nicht - nichts davon als fremde Werte ausgeben.
+        if ($this->ActiveProvider() !== 'tibber') {
+            return [
+                'contractVersion'           => self::CONTRACT_TARIFFCONFIG,
+                'contractType'              => self::CONTRACT_TYPE_TARIFF,
+                'provider'                  => $this->ActiveProvider(),
+                'active'                    => false,
+                'vat'                       => self::VAT_PERCENT,
+                'taxStand'                  => self::TAX_STAND,
+                'netzGrundpreisYear'        => 0.0,
+                'netzGrundpreisDay'         => 0.0,
+                'paragraph14aEnabled'       => false,
+                'paragraph14aReductionYear' => 0.0,
+                'paragraph14aReductionDay'  => 0.0,
+                'tibberBaseFeeMonth'        => 0.0,
+                'campaigns'                 => [],
+            ];
+        }
         return [
             'contractVersion'           => self::CONTRACT_TARIFFCONFIG,
             'contractType'              => self::CONTRACT_TYPE_TARIFF,
+            'provider'                  => 'tibber',
             'active'                    => $this->ReadPropertyBooleanSafe('TariffEnabled'),
             'vat'                       => self::VAT_PERCENT,
             'taxStand'                  => self::TAX_STAND,
@@ -1791,6 +1912,17 @@ class TibberGridReward extends IPSModule
      */
     public function DecomposePrice(float $PriceCtPerKwh, int $Timestamp): array
     {
+        if ($this->ActiveProvider() !== 'tibber') {
+            return [
+                'contractVersion' => self::CONTRACT_DECOMPOSEPRICE,
+                'success'         => false,
+                'error'           => $this->Translate('Price breakdown is only available for Tibber.'),
+                'start'           => $Timestamp,
+                'price'           => $PriceCtPerKwh,
+                'vat'             => null,
+                'components'      => null,
+            ];
+        }
         if (!$this->ReadPropertyBooleanSafe('TariffEnabled')) {
             return [
                 'contractVersion' => self::CONTRACT_DECOMPOSEPRICE,
@@ -1951,7 +2083,7 @@ class TibberGridReward extends IPSModule
             ['Name' => 'User-Agent', 'Value' => 'Symcon-TibberGridReward/1.0'],
         ];
         $config = [
-            'Active'            => $this->ReadPropertyBooleanSafe('Active'),
+            'Active'            => $this->GridRewardsEnabled(),
             'URL'               => self::WS_URL,
             'VerifyCertificate' => true,
             'Headers'           => json_encode($headers),
@@ -1989,7 +2121,7 @@ class TibberGridReward extends IPSModule
 
     private function StartAuthorization(): void
     {
-        if (!$this->ReadPropertyBooleanSafe('Active')) {
+        if (!$this->GridRewardsEnabled()) {
             return;
         }
         // Auth läuft über den Authorization-Header → connection_init ohne Payload
@@ -2228,6 +2360,9 @@ class TibberGridReward extends IPSModule
      */
     public function GetActiveControls(): array
     {
+        if ($this->ActiveProvider() !== 'tibber') {
+            return $this->ProviderActiveControls();
+        }
         $status = json_decode($this->ReadAttributeStringSafe('LastRealStatus'), true);
         $devices = is_array($status['flexDevices'] ?? null) ? $status['flexDevices'] : [];
         $sinceMap = json_decode($this->ReadAttributeStringSafe('FlexDeviceSince'), true);
@@ -2256,6 +2391,7 @@ class TibberGridReward extends IPSModule
             $out[] = [
                 'contractVersion' => self::CONTRACT_ACTIVECONTROLS,
                 'contractType'    => self::CONTRACT_TYPE_FLEX,
+                'provider'        => 'tibber',
                 'type'            => ($d['__typename'] ?? '') === 'GridRewardBattery' ? 'battery' : 'vehicle',
                 'deviceId'        => (string) ($d['vehicleId'] ?? $d['batteryId'] ?? ''),
                 'name'            => (string) ($d['shortName'] ?? ($d['make'] ?? '?')),
@@ -2296,6 +2432,9 @@ class TibberGridReward extends IPSModule
      */
     public function GetFlexDevices(): array
     {
+        if ($this->ActiveProvider() !== 'tibber') {
+            return $this->ProviderFlexDevices();
+        }
         $status = json_decode($this->ReadAttributeStringSafe('LastRealStatus'), true);
         $devices = is_array($status['flexDevices'] ?? null) ? $status['flexDevices'] : [];
 
@@ -2311,6 +2450,7 @@ class TibberGridReward extends IPSModule
             $entry = [
                 'contractVersion'        => self::CONTRACT_FLEXDEVICES,
                 'contractType'           => self::CONTRACT_TYPE_FLEX,
+                'provider'               => 'tibber',
                 'type'                   => $isBattery ? 'battery' : 'vehicle',
                 'deviceId'               => (string) ($d['vehicleId'] ?? $d['batteryId'] ?? ''),
                 'name'                   => (string) ($d['shortName'] ?? ($d['make'] ?? '?')),
@@ -2377,6 +2517,9 @@ class TibberGridReward extends IPSModule
             return ['contractVersion' => self::CONTRACT_SETVEHICLESETTING, 'success' => false, 'error' => $error, 'charging' => null];
         };
 
+        if ($this->ActiveProvider() !== 'tibber') {
+            return $fail($this->Translate('Setting a vehicle preference is only possible with Tibber.'));
+        }
         if (!in_array($Key, self::ALLOWED_VEHICLE_SETTING_KEYS, true)) {
             return $fail(sprintf($this->Translate('Key not allowed: %s'), $Key));
         }
@@ -3543,7 +3686,7 @@ class TibberGridReward extends IPSModule
 
     public function ReloginSequence(): void
     {
-        if (!$this->ReadPropertyBooleanSafe('Active')) {
+        if (!$this->GridRewardsEnabled()) {
             return;
         }
         if ($this->GetTimerInterval('ReloginSequence') > 0) {
@@ -3569,7 +3712,7 @@ class TibberGridReward extends IPSModule
     /** WebSocket-Client dieser Instanz steht im Fehlerstatus (>= IS_EBASE), obwohl das Modul aktiv ist. */
     private function ParentInError(): bool
     {
-        if (!$this->ReadPropertyBooleanSafe('Active')) {
+        if (!$this->GridRewardsEnabled()) {
             return false;
         }
         $parentId = (int) (@IPS_GetInstance($this->InstanceID)['ConnectionID'] ?? 0);
@@ -3586,7 +3729,7 @@ class TibberGridReward extends IPSModule
     /** Nächsten Versuch planen; nur der erste nach einem Abbruch wird gemeldet. */
     private function ReconnectPlan(): void
     {
-        if (!$this->ReadPropertyBooleanSafe('Active')) {
+        if (!$this->GridRewardsEnabled()) {
             return;
         }
         $n = $this->ReadAttributeIntegerSafe('WsFehler') + 1;
@@ -3670,5 +3813,722 @@ class TibberGridReward extends IPSModule
 
         $json = json_decode((string) $resp, true);
         return is_array($json) ? $json : null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Weitere Stromanbieter (seit 2.15.0): Octopus Energy Deutschland und Ostrom
+    //
+    // Tibber bleibt der bisherige Betrieb. Bei einem anderen Anbieter entfallen Grid Rewards, Tarifzerlegung
+    // und Wallbox-Teil; geliefert werden die Preiskurve (GetPriceCurve), bei Octopus zusätzlich die geplanten
+    // Ladeabschnitte von Intelligent Octopus (GetActiveControls/GetFlexDevices). Zugangsdaten: Anmeldefenster,
+    // gespeichert nur als Attribut (SUITE.md 9l), nie in einer Eigenschaft.
+    // ---------------------------------------------------------------------
+
+    /** Gewählter Anbieter; bei leerem oder unbekanntem Wert 'tibber' (der bisherige Betrieb). */
+    private function ActiveProvider(): string
+    {
+        $p = $this->ReadPropertyStringSafe('Provider');
+        return in_array($p, self::PROVIDERS, true) ? $p : 'tibber';
+    }
+
+    /** Grid Rewards laufen nur mit Tibber UND gesetztem Häkchen "Aktiv". */
+    private function GridRewardsEnabled(): bool
+    {
+        return $this->ActiveProvider() === 'tibber' && (bool) $this->ReadPropertyBoolean('Active');
+    }
+
+    /** Anzeigename des gewählten Anbieters. */
+    private function ProviderName(): string
+    {
+        switch ($this->ActiveProvider()) {
+            case 'octopus':
+                return 'Octopus Energy';
+            case 'ostrom':
+                return 'Ostrom';
+            default:
+                return 'Tibber';
+        }
+    }
+
+    /**
+     * HTTP-Anfrage für die weiteren Anbieter. Protokolliert nie Köpfe oder Inhalt (Zugangsdaten, Token).
+     *
+     * @return array{status:int,body:string,error:string} status 0 = keine Verbindung
+     */
+    protected function ProviderHttp(string $method, string $url, array $headers, ?string $body): array
+    {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+        if ($body !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        }
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($resp === false) {
+            $this->SendDebug('ProviderHttp', 'cURL-Fehler: ' . $err, 0);
+            return ['status' => 0, 'body' => '', 'error' => 'cURL: ' . $err];
+        }
+        $this->SendDebug('ProviderHttp', $method . ' -> HTTP ' . $code, 0);
+        return ['status' => $code, 'body' => (string) $resp, 'error' => ''];
+    }
+
+    private function OctopusClient(): OctopusDE
+    {
+        return new OctopusDE(function (string $m, string $u, array $h, ?string $b): array {
+            return $this->ProviderHttp($m, $u, $h, $b);
+        });
+    }
+
+    private function OstromClient(): OstromDE
+    {
+        return new OstromDE(function (string $m, string $u, array $h, ?string $b): array {
+            return $this->ProviderHttp($m, $u, $h, $b);
+        });
+    }
+
+    private function ProviderSession(): array
+    {
+        $s = json_decode($this->ReadAttributeStringSafe('ProviderSession'), true);
+        return is_array($s) ? $s : [];
+    }
+
+    /**
+     * Anmeldung beim Anbieter. Bei einer abgelehnten AUTOMATISCHEN Anmeldung (Passwort geändert) wird nicht
+     * weiter automatisch angemeldet - wiederholte Fehlversuche können das Konto sperren. Netzfehler und
+     * Ansturm dürfen wiederholt werden. Eine manuelle Anmeldung (Anmeldefenster) berührt den Zustand nur bei Erfolg.
+     *
+     * @return array{ok:bool,error:string}
+     */
+    private function ProviderSignIn(string $user, string $secret, bool $manual): array
+    {
+        if ($user === '' || $secret === '') {
+            return ['ok' => false, 'error' => $this->Translate('No credentials entered.')];
+        }
+        if (!$manual && $this->ReadAttributeBooleanSafe('ProviderLoginBlocked')) {
+            return ['ok' => false, 'error' => $this->ReadAttributeStringSafe('ProviderError')];
+        }
+        $now = time();
+        $res = $this->ActiveProvider() === 'octopus'
+            ? $this->OctopusClient()->Login($user, $secret, $now)
+            : $this->OstromClient()->Login($user, $secret, $now);
+        if ($res['ok']) {
+            $this->WriteAttributeString('ProviderSession', json_encode(['token' => $res['token'], 'exp' => $res['exp']]));
+            $this->WriteAttributeBoolean('ProviderLoginBlocked', false);
+            return ['ok' => true, 'error' => ''];
+        }
+        if (!$manual) {
+            // nur wiederholbare Fehler (Netz, Ansturm, Serverfehler) dürfen weiter automatisch versucht werden
+            if (!in_array($res['code'], ['NETWORK', 'RATE_LIMIT', 'HTTP', 'FORMAT', OctopusDE::ERR_RATE_LIMIT], true)) {
+                $this->WriteAttributeBoolean('ProviderLoginBlocked', true);
+            }
+            $this->ProviderSetError(sprintf($this->Translate('Login failed: %s'), $res['error']));
+        }
+        return ['ok' => false, 'error' => $res['error']];
+    }
+
+    /** Gültiges Token für Anfragen; meldet bei Ablauf selbst neu an. '' wenn das nicht möglich ist. */
+    private function ProviderToken(bool $renew = false): string
+    {
+        $s = $this->ProviderSession();
+        if (!$renew && ($s['token'] ?? '') !== '' && (int) ($s['exp'] ?? 0) - time() > 300) {
+            return (string) $s['token'];
+        }
+        $r = $this->ProviderSignIn($this->ReadAttributeStringSafe('ProviderUser'), $this->ReadAttributeStringSafe('ProviderSecret'), false);
+        return $r['ok'] ? (string) ($this->ProviderSession()['token'] ?? '') : '';
+    }
+
+    /**
+     * Führt eine Anfrage mit Token aus. Ist das Token abgelaufen oder abgelehnt, wird einmal neu angemeldet und
+     * wiederholt.
+     *
+     * @param callable $do function(string $token): array mit mindestens 'ok', 'error', 'code'
+     */
+    private function ProviderCall(callable $do): array
+    {
+        $token = $this->ProviderToken();
+        if ($token === '') {
+            $err = $this->ReadAttributeStringSafe('ProviderError');
+            return ['ok' => false, 'error' => $err !== '' ? $err : $this->Translate('Not signed in.'), 'code' => 'AUTH'];
+        }
+        $r = $do($token);
+        if (!$r['ok'] && in_array($r['code'] ?? '', [OctopusDE::ERR_TOKEN_EXPIRED, 'AUTH'], true)) {
+            $token = $this->ProviderToken(true);
+            if ($token !== '') {
+                $r = $do($token);
+            }
+        }
+        return $r;
+    }
+
+    /** Merkt den letzten Fehler (Klartext, '' = in Ordnung); meldet im Protokoll nur Wechsel, nicht jede Wiederholung. */
+    private function ProviderSetError(string $error): void
+    {
+        $old = $this->ReadAttributeStringSafe('ProviderError');
+        if ($error === $old) {
+            return;
+        }
+        $this->WriteAttributeString('ProviderError', $error);
+        if ($error !== '') {
+            $this->LogMessage($error, KL_WARNING);
+        } else {
+            $this->LogMessage(sprintf($this->Translate('Connection to %s works again.'), $this->ProviderName()), KL_MESSAGE);
+        }
+    }
+
+    /** Konto bzw. Vertrag, für den abgefragt wird: eigene Wahl, sonst das einzige vorhandene, sonst '0'. */
+    private function EffectiveProviderAccount(): string
+    {
+        $list = json_decode($this->ReadAttributeStringSafe('ProviderAccounts'), true);
+        $ids = [];
+        foreach (is_array($list) ? $list : [] as $a) {
+            if (is_array($a) && isset($a['id'])) {
+                $ids[] = (string) $a['id'];
+            }
+        }
+        $own = $this->ReadPropertyStringSafe('ProviderAccount');
+        if ($own !== '' && $own !== '0' && (count($ids) === 0 || in_array($own, $ids, true))) {
+            return $own;
+        }
+        return count($ids) === 1 ? $ids[0] : '0';
+    }
+
+    /** Postleitzahl des gewählten Vertrags (Ostrom braucht sie für Steuern und Abgaben). */
+    private function ProviderZip(string $account): string
+    {
+        foreach ((array) json_decode($this->ReadAttributeStringSafe('ProviderAccounts'), true) as $a) {
+            if (is_array($a) && (string) ($a['id'] ?? '') === $account) {
+                return (string) ($a['zip'] ?? '');
+            }
+        }
+        return '';
+    }
+
+    /** Konten bzw. Verträge des Zugangs laden und merken. */
+    private function ProviderDiscover(): bool
+    {
+        $p = $this->ActiveProvider();
+        $r = $this->ProviderCall(function (string $t) use ($p): array {
+            return $p === 'octopus' ? $this->OctopusClient()->Accounts($t) : $this->OstromClient()->Contracts($t);
+        });
+        if (!$r['ok']) {
+            $this->ProviderSetError(sprintf($this->Translate('Loading the accounts failed: %s'), $r['error']));
+            return false;
+        }
+        $list = [];
+        foreach ($p === 'octopus' ? $r['accounts'] : $r['contracts'] as $a) {
+            if ($p === 'octopus') {
+                $list[] = ['id' => $a['number'], 'label' => $a['number'] . ($a['status'] !== '' ? ' (' . $a['status'] . ')' : ''), 'zip' => ''];
+            } else {
+                $list[] = ['id' => $a['id'], 'label' => trim($a['id'] . ' · ' . $a['product'] . ' · ' . trim($a['zip'] . ' ' . $a['city'])), 'zip' => $a['zip']];
+            }
+        }
+        $this->WriteAttributeString('ProviderAccounts', json_encode($list));
+        if (count($list) === 0) {
+            $this->ProviderSetError($this->Translate('The access works, but no account or contract was found.'));
+            return false;
+        }
+        $this->ProviderSetError('');
+        return true;
+    }
+
+    /**
+     * Bringt Status, Timer und Preiskurve eines anderen Anbieters als Tibber auf den Stand der Einstellungen.
+     * Setzt keine Eigenschaft und ruft kein ApplyChanges auf (SUITE.md 9l): Timer und Status setzt diese
+     * Funktion selbst.
+     */
+    private function ProviderApplyState(): void
+    {
+        $p = $this->ActiveProvider();
+        if ($p === 'tibber') {
+            return;
+        }
+        $stop = function (): void {
+            $this->SetTimerInterval('PriceRefresh', 0);
+            $this->SetTimerInterval('PriceTick', 0);
+            $this->SetTimerInterval('ProviderDispatch', 0);
+        };
+        if ($this->ReadAttributeStringSafe('ProviderUser') === '') {
+            $stop();
+            $this->SetStatus(201); // nicht angemeldet
+            return;
+        }
+        if ($this->ReadAttributeBooleanSafe('ProviderLoginBlocked')) {
+            $stop();
+            $this->SetStatus(210); // Anmeldung abgelehnt - erst nach neuer Anmeldung wieder versuchen
+            return;
+        }
+        $this->SetTimerInterval('PriceRefresh', 20 * 60 * 1000); // auch nach einem Fehlschlag später erneut versuchen
+        $accounts = json_decode($this->ReadAttributeStringSafe('ProviderAccounts'), true);
+        if ((!is_array($accounts) || count($accounts) === 0) && !$this->ProviderDiscover()) {
+            $this->SetStatus($this->ReadAttributeBooleanSafe('ProviderLoginBlocked') ? 210 : 211);
+            return;
+        }
+        if ($this->EffectiveProviderAccount() === '0') {
+            $this->SetTimerInterval('PriceTick', 0);
+            $this->SetTimerInterval('ProviderDispatch', 0);
+            $this->SetStatus(202); // mehrere Konten, keins gewählt
+            return;
+        }
+        $ok = $this->FetchProviderPriceCurve();
+        if ($p === 'octopus') {
+            $this->RefreshProviderDispatches();
+            $this->SetTimerInterval('ProviderDispatch', self::PROVIDER_DISPATCH_MS);
+        } else {
+            $this->SetTimerInterval('ProviderDispatch', 0);
+        }
+        $this->SetStatus($ok ? 102 : ($this->ReadAttributeBooleanSafe('ProviderLoginBlocked') ? 210 : 211));
+    }
+
+    /**
+     * Preiskurve eines anderen Anbieters als Tibber abfragen und wie die von Tibber zwischenspeichern.
+     * Octopus liefert den Endpreis (brutto) aus dem Vertrag, Ostrom Börsenpreis plus Steuern und Abgaben.
+     */
+    private function FetchProviderPriceCurve(): bool
+    {
+        $p = $this->ActiveProvider();
+        $account = $this->EffectiveProviderAccount();
+        if ($p === 'tibber' || $account === '0') {
+            return false;
+        }
+        $now = time();
+        $slots = [];
+        $used = '';
+        $fallback = false;
+
+        if ($p === 'octopus') {
+            $r = $this->ProviderCall(function (string $t) use ($account, $now): array {
+                return $this->OctopusClient()->PriceSlots($t, $account, $now);
+            });
+            if (!$r['ok']) {
+                $this->ProviderSetError(sprintf($this->Translate('Loading the prices failed: %s'), $r['error']));
+                return false;
+            }
+            $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+            $info = is_array($info) ? $info : [];
+            $info['product'] = $r['product'];
+            $info['dynamic'] = $r['dynamic'];
+            $this->WriteAttributeString('ProviderInfo', json_encode($info));
+            $slots = $r['slots'];
+        } else {
+            $zip = $this->ProviderZip($account);
+            $pref = $this->ReadPropertyStringSafe('PriceResolution');
+            $attempts = ($pref === 'hourly') ? ['HOUR'] : (($pref === 'quarter') ? ['QUARTER_HOUR'] : ['QUARTER_HOUR', 'HOUR']);
+            $r = ['ok' => false, 'error' => '?', 'code' => ''];
+            foreach ($attempts as $resolution) {
+                $r = $this->ProviderCall(function (string $t) use ($zip, $resolution, $now): array {
+                    return $this->OstromClient()->PriceSlots($t, $zip, $resolution, $now);
+                });
+                if ($r['ok']) {
+                    $slots = $r['slots'];
+                    $used = ($resolution === 'HOUR') ? 'stündlich' : 'viertelstündlich';
+                    $fallback = ($pref !== 'hourly' && $resolution === 'HOUR');
+                    break;
+                }
+                if (in_array($r['code'] ?? '', ['NETWORK', 'AUTH', 'RATE_LIMIT'], true)) {
+                    break; // ein Ausweichen auf Stunden hilft hier nicht
+                }
+            }
+            if (!$r['ok']) {
+                $this->ProviderSetError(sprintf($this->Translate('Loading the prices failed: %s'), $r['error']));
+                return false;
+            }
+        }
+        $this->ProviderSetError('');
+        return $this->StorePriceSlots($slots, $used, $fallback);
+    }
+
+    /** Geplante Ladeabschnitte aller Geräte (Intelligent Octopus) abfragen und merken. */
+    private function RefreshProviderDispatches(): void
+    {
+        $account = $this->EffectiveProviderAccount();
+        if ($this->ActiveProvider() !== 'octopus' || $account === '0') {
+            return;
+        }
+        $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+        $info = is_array($info) ? $info : [];
+        $now = time();
+        if (!isset($info['devices']) || $now - (int) ($info['devicesAt'] ?? 0) > 6 * 3600) {
+            $r = $this->ProviderCall(function (string $t) use ($account): array {
+                return $this->OctopusClient()->Devices($t, $account);
+            });
+            if (!$r['ok']) {
+                $this->SendDebug(__FUNCTION__, 'Geräteliste nicht geladen: ' . $r['error'], 0);
+                return; // vorhandene Daten bleiben
+            }
+            $info['devices'] = $r['devices'];
+            $info['devicesAt'] = $now;
+        }
+        $old = [];
+        foreach ((array) json_decode($this->ReadAttributeStringSafe('ProviderDispatches'), true) as $d) {
+            if (is_array($d) && isset($d['deviceId'])) {
+                $old[(string) $d['deviceId']][] = $d;
+            }
+        }
+        $all = [];
+        foreach ($info['devices'] as $device) {
+            $id = (string) $device['id'];
+            $r = $this->ProviderCall(function (string $t) use ($id): array {
+                return $this->OctopusClient()->Dispatches($t, $id);
+            });
+            if (!$r['ok']) { // z. B. vorübergehender Fehler: die bisherigen Abschnitte dieses Geräts bleiben
+                $this->SendDebug(__FUNCTION__, 'Einsatzplan nicht geladen: ' . $r['error'], 0);
+                foreach ($old[$id] ?? [] as $d) {
+                    $all[] = $d;
+                }
+                continue;
+            }
+            foreach ($r['dispatches'] as $d) {
+                $all[] = ['deviceId' => $id] + $d;
+            }
+        }
+        $info['flexAt'] = $now;
+        $this->WriteAttributeString('ProviderInfo', json_encode($info));
+        $this->WriteAttributeString('ProviderDispatches', json_encode($all));
+    }
+
+    /** Timer-Callback: geplante Ladeabschnitte neu abfragen (Intelligent Octopus). */
+    public function ProviderDispatchRefresh(): void
+    {
+        $this->RefreshProviderDispatches();
+    }
+
+    /** Gerät aus der gemerkten Liste (leer, wenn unbekannt). */
+    private function ProviderDevice(string $id): array
+    {
+        $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+        foreach (is_array($info['devices'] ?? null) ? $info['devices'] : [] as $d) {
+            if ((string) ($d['id'] ?? '') === $id) {
+                return $d;
+            }
+        }
+        return [];
+    }
+
+    /** Läuft für das Gerät gerade ein geplanter Ladeabschnitt? Liefert ihn oder null. */
+    private function ProviderCurrentDispatch(string $deviceId, int $now): ?array
+    {
+        foreach ((array) json_decode($this->ReadAttributeStringSafe('ProviderDispatches'), true) as $d) {
+            if (is_array($d) && (string) ($d['deviceId'] ?? '') === $deviceId && (int) $d['start'] <= $now && $now < (int) $d['end']) {
+                return $d;
+            }
+        }
+        return null;
+    }
+
+    /** GetActiveControls() für Intelligent Octopus: Geräte mit gerade laufendem geplantem Ladeabschnitt. */
+    private function ProviderActiveControls(): array
+    {
+        if ($this->ActiveProvider() !== 'octopus') {
+            return [];
+        }
+        $now = time();
+        $valid = ((int) (@IPS_GetInstance($this->InstanceID)['InstanceStatus'] ?? 0)) === 102;
+        $out = [];
+        $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+        foreach (is_array($info['devices'] ?? null) ? $info['devices'] : [] as $device) {
+            $d = $this->ProviderCurrentDispatch((string) $device['id'], $now);
+            if ($d === null) {
+                continue;
+            }
+            $out[] = [
+                'contractVersion' => self::CONTRACT_ACTIVECONTROLS,
+                'contractType'    => self::CONTRACT_TYPE_FLEX,
+                'provider'        => 'octopus',
+                'type'            => (string) $device['type'],
+                'deviceId'        => (string) $device['id'],
+                'name'            => (string) ($device['name'] !== '' ? $device['name'] : ($device['provider'] ?? '?')),
+                'make'            => (string) ($device['provider'] ?? ''),
+                'managedBy'       => 'octopus',
+                'reason'          => 'Intelligent Octopus: Laden geplant von ' . date('H:i', (int) $d['start']) . ' bis ' . date('H:i', (int) $d['end']),
+                'since'           => (int) $d['start'],
+                'valid'           => $valid,
+            ];
+        }
+        return $out;
+    }
+
+    /** GetFlexDevices() für Intelligent Octopus: alle Geräte des Kontos mit dem Zustand "plant gerade" oder "verfügbar". */
+    private function ProviderFlexDevices(): array
+    {
+        if ($this->ActiveProvider() !== 'octopus') {
+            return [];
+        }
+        $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+        $updatedAt = (int) ($info['flexAt'] ?? 0);
+        $now = time();
+        $out = [];
+        foreach (is_array($info['devices'] ?? null) ? $info['devices'] : [] as $device) {
+            $d = $this->ProviderCurrentDispatch((string) $device['id'], $now);
+            $entry = [
+                'contractVersion'        => self::CONTRACT_FLEXDEVICES,
+                'contractType'           => self::CONTRACT_TYPE_FLEX,
+                'provider'               => 'octopus',
+                'type'                   => (string) $device['type'],
+                'deviceId'               => (string) $device['id'],
+                'name'                   => (string) ($device['name'] !== '' ? $device['name'] : ($device['provider'] ?? '?')),
+                'make'                   => (string) ($device['provider'] ?? ''),
+                'isPluggedIn'            => null,
+                'isSmartChargingEnabled' => null,
+                'isSmartModeEnabled'     => null,
+                'state'                  => $d !== null ? 'delivering' : 'available',
+                'stateReason'            => $d !== null ? (string) $d['type'] : '',
+            ];
+            if ($updatedAt > 0) {
+                $entry['updatedAt'] = $updatedAt;
+            }
+            $out[] = $entry;
+        }
+        return $out;
+    }
+
+    // ---------------------------------------------------------------------
+    // Anbieter: Formular und Schaltflächen
+    // ---------------------------------------------------------------------
+
+    /** Statuszeile des Anbieter-Panels. */
+    private function ProviderStatusText(): string
+    {
+        if ($this->ActiveProvider() === 'tibber') {
+            return $this->Translate('ℹ️ Tibber is set up with the fields below.');
+        }
+        if ($this->ReadAttributeStringSafe('ProviderUser') === '') {
+            return sprintf($this->Translate('ℹ️ Not signed in. Click “Sign in” and enter your %s access.'), $this->ProviderName());
+        }
+        $error = $this->ReadAttributeStringSafe('ProviderError');
+        if ($error !== '') {
+            return '⚠️ ' . $error;
+        }
+        $account = $this->EffectiveProviderAccount();
+        if ($account === '0') {
+            return $this->Translate('⚠️ Several accounts found, none selected - please choose one below, otherwise there is no price curve.');
+        }
+        $cache = json_decode($this->ReadAttributeStringSafe('PriceCache'), true);
+        $count = is_array($cache['slots'] ?? null) ? count($cache['slots']) : 0;
+        $at = is_array($cache) ? (int) ($cache['fetchedAt'] ?? 0) : 0;
+        $info = json_decode($this->ReadAttributeStringSafe('ProviderInfo'), true);
+        $product = is_array($info) ? (string) ($info['product'] ?? '') : '';
+        return sprintf(
+            $this->Translate('✅ Signed in · %s%s · %d price slots%s'),
+            $account,
+            $product !== '' ? ' · ' . $product : '',
+            $count,
+            $at > 0 ? ' · ' . date('H:i', $at) : ''
+        );
+    }
+
+    /** Auswahl der Konten/Verträge im Formular. */
+    private function ProviderAccountOptions(): array
+    {
+        $options = [['caption' => $this->Translate('Automatic (the only account)'), 'value' => '0']];
+        foreach ((array) json_decode($this->ReadAttributeStringSafe('ProviderAccounts'), true) as $a) {
+            if (is_array($a) && isset($a['id'])) {
+                $options[] = ['caption' => (string) ($a['label'] ?? $a['id']), 'value' => (string) $a['id']];
+            }
+        }
+        return $options;
+    }
+
+    /** Beschriftung der Felder im Anmeldefenster je Anbieter. */
+    private function ProviderLoginLabels(string $provider): array
+    {
+        if ($provider === 'ostrom') {
+            return [
+                'hint'   => $this->Translate('Enter the client ID and client secret of a “Production Client” from the Ostrom developer portal (developer.ostrom-api.io; sign in there with your Ostrom app access). The secret is stored only inside this instance and is not shown again.'),
+                'user'   => $this->Translate('Client ID'),
+                'secret' => $this->Translate('Client secret'),
+            ];
+        }
+        return [
+            'hint'   => $this->Translate('Enter the email address and password of your Octopus Energy account. The password is stored only inside this instance and is not shown again.'),
+            'user'   => $this->Translate('Email'),
+            'secret' => $this->Translate('Password'),
+        ];
+    }
+
+    /**
+     * Sichtbarkeit der Formularelemente je Anbieter: name => sichtbar. Vom Nutzer ausgeblendete Fachpanels
+     * bleiben ausgeblendet.
+     */
+    private function ProviderFormVisibility(string $provider): array
+    {
+        $tibber = ($provider === 'tibber');
+        $layout = $this->FormLayout(self::FORM_PANELS);
+        $vis = [];
+        foreach (self::TIBBER_ONLY_ELEMENTS as $name) {
+            $vis[$name] = $tibber && !(isset($layout[$name]) && $layout[$name]['open'] === 'hidden');
+        }
+        [, $hideHome] = $this->PriceHomeFieldState();
+        $vis['PriceHomeID'] = $vis['PriceHomeID'] && !$hideHome;
+        $vis['PanelProvider'] = !$tibber;
+        $vis['PriceResolution'] = $provider !== 'octopus';
+        $vis['PriceResolutionHint'] = $provider !== 'octopus';
+        return $vis;
+    }
+
+    /** Setzt 'visible' an allen Elementen mit den genannten Namen (rekursiv durch Panels und Zeilen). */
+    private function PatchVisibility(array &$elements, array $vis): void
+    {
+        foreach ($elements as &$el) {
+            if (!is_array($el)) {
+                continue;
+            }
+            if (isset($el['name'], $vis[$el['name']])) {
+                $el['visible'] = $vis[$el['name']];
+            }
+            foreach (['items', 'popup'] as $child) {
+                if (isset($el[$child]) && is_array($el[$child])) {
+                    if ($child === 'popup' && isset($el['popup']['items'])) {
+                        $this->PatchVisibility($el['popup']['items'], $vis);
+                    } elseif ($child === 'items') {
+                        $this->PatchVisibility($el['items'], $vis);
+                    }
+                }
+            }
+        }
+        unset($el);
+    }
+
+    /** Formularteil für den gewählten Anbieter: Sichtbarkeit, Auswahl der Konten, Statuszeile, Anmeldefenster. */
+    private function ApplyProviderToForm(array &$form): void
+    {
+        $provider = $this->ActiveProvider();
+        $vis = $this->ProviderFormVisibility($provider);
+        $this->PatchVisibility($form['elements'], $vis);
+        if (isset($form['actions']) && is_array($form['actions'])) {
+            $this->PatchVisibility($form['actions'], $vis);
+        }
+        $labels = $this->ProviderLoginLabels($provider);
+        $patch = [
+            'ProviderStatus'      => ['caption' => $this->ProviderStatusText()],
+            'ProviderAccount'     => ['options' => $this->ProviderAccountOptions()],
+            'ProviderLoginHint'   => ['caption' => $labels['hint']],
+            'ProvUser'            => ['caption' => $labels['user']],
+            'ProvSecret'          => ['caption' => $labels['secret']],
+        ];
+        $apply = function (array &$elements) use (&$apply, $patch): void {
+            foreach ($elements as &$el) {
+                if (!is_array($el)) {
+                    continue;
+                }
+                if (isset($el['name'], $patch[$el['name']])) {
+                    $el = array_merge($el, $patch[$el['name']]);
+                }
+                if (isset($el['items']) && is_array($el['items'])) {
+                    $apply($el['items']);
+                }
+                if (isset($el['popup']['items']) && is_array($el['popup']['items'])) {
+                    $apply($el['popup']['items']);
+                }
+            }
+            unset($el);
+        };
+        $apply($form['elements']);
+    }
+
+    /** Zieht Statuszeile und Kontoauswahl im offenen Formular nach. */
+    private function PushProviderFormState(): void
+    {
+        $this->UpdateFormField('ProviderStatus', 'caption', $this->ProviderStatusText());
+        $this->UpdateFormField('ProviderAccount', 'options', json_encode($this->ProviderAccountOptions()));
+    }
+
+    /**
+     * Auswahl des Anbieters im offenen Formular: blendet die zugehörigen Felder ein bzw. aus. Gespeichert wird
+     * die Wahl erst mit "Übernehmen"; angemeldet wird danach.
+     */
+    public function ProviderChanged(string $Provider): void
+    {
+        if (!in_array($Provider, self::PROVIDERS, true)) {
+            return;
+        }
+        // Sichtbarkeit nach der GEWÄHLTEN (noch nicht gespeicherten) Auswahl: Elementliste wie beim Öffnen bauen
+        $tibber = ($Provider === 'tibber');
+        $layout = $this->FormLayout(self::FORM_PANELS);
+        foreach (self::TIBBER_ONLY_ELEMENTS as $name) {
+            $visible = $tibber && !(isset($layout[$name]) && $layout[$name]['open'] === 'hidden');
+            if ($name === 'PriceHomeID') {
+                [, $hide] = $this->PriceHomeFieldState();
+                $visible = $visible && !$hide;
+            }
+            $this->UpdateFormField($name, 'visible', $visible);
+        }
+        $this->UpdateFormField('PanelProvider', 'visible', !$tibber);
+        $this->UpdateFormField('PriceResolution', 'visible', $Provider !== 'octopus');
+        $this->UpdateFormField('PriceResolutionHint', 'visible', $Provider !== 'octopus');
+        $labels = $this->ProviderLoginLabels($Provider);
+        $this->UpdateFormField('ProviderLoginHint', 'caption', $labels['hint']);
+        $this->UpdateFormField('ProvUser', 'caption', $labels['user']);
+        $this->UpdateFormField('ProvSecret', 'caption', $labels['secret']);
+    }
+
+    /**
+     * Anmeldefenster: meldet beim gewählten (gespeicherten) Anbieter an. Die Zugangsdaten werden nur bei Erfolg
+     * als Attribut gespeichert, nie als Eigenschaft und nie im Protokoll.
+     */
+    public function ProviderLogin(string $User, string $Secret): string
+    {
+        if ($this->ActiveProvider() === 'tibber') {
+            return $this->Translate('⚠️ First choose another provider than Tibber and click “Apply”, then sign in.');
+        }
+        $user = trim($User);
+        $secret = trim($Secret);
+        if ($user === '' || $secret === '') {
+            return $this->Translate('⚠️ Please fill in both fields.');
+        }
+        $r = $this->ProviderSignIn($user, $secret, true);
+        if (!$r['ok']) {
+            return '❌ ' . sprintf($this->Translate('Login failed: %s'), $r['error']);
+        }
+        $this->WriteAttributeString('ProviderUser', $user);
+        $this->WriteAttributeString('ProviderSecret', $secret);
+        $this->WriteAttributeString('ProviderError', '');
+        $this->WriteAttributeString('ProviderAccounts', '[]'); // neu laden - der Zugang kann ein anderer sein
+        $this->WriteAttributeString('PriceCache', '{}');
+        $this->WriteAttributeString('ProviderInfo', '{}');
+        $this->WriteAttributeString('ProviderDispatches', '[]');
+        $this->ProviderApplyState();
+        $this->PushProviderFormState();
+        return $this->ProviderStatusText();
+    }
+
+    /** Schaltfläche "Abmelden": löscht die gespeicherten Zugangsdaten und die zwischengespeicherten Daten. */
+    public function ProviderLogout(): string
+    {
+        foreach (['ProviderUser', 'ProviderSecret', 'ProviderError', 'PriceCache'] as $a) {
+            $this->WriteAttributeString($a, $a === 'PriceCache' ? '{}' : '');
+        }
+        $this->WriteAttributeString('ProviderSession', '{}');
+        $this->WriteAttributeString('ProviderAccounts', '[]');
+        $this->WriteAttributeString('ProviderInfo', '{}');
+        $this->WriteAttributeString('ProviderDispatches', '[]');
+        $this->WriteAttributeBoolean('ProviderLoginBlocked', false);
+        if ($this->ActiveProvider() !== 'tibber') {
+            $this->ProviderApplyState();
+        }
+        $this->PushProviderFormState();
+        return $this->Translate('✅ Signed out - the stored access data was deleted.');
+    }
+
+    /** Schaltfläche "Konten und Preise neu laden". */
+    public function ProviderReload(): string
+    {
+        if ($this->ActiveProvider() === 'tibber') {
+            return $this->Translate('⚠️ First choose another provider than Tibber and click “Apply”.');
+        }
+        if ($this->ReadAttributeStringSafe('ProviderUser') === '') {
+            return $this->Translate('⚠️ Not signed in.');
+        }
+        $this->WriteAttributeString('ProviderAccounts', '[]');
+        $this->WriteAttributeBoolean('ProviderLoginBlocked', false);
+        $this->ProviderApplyState();
+        $this->PushProviderFormState();
+        return $this->ProviderStatusText();
     }
 }

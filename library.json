@@ -1,11 +1,11 @@
 {
   "id": "{B4C9B2A0-5F15-4B2C-AEF6-0B98D1E40001}",
-  "name": "NRG-Stack Tibber Grid Rewards",
+  "name": "NRG-Stack Stromanbieter",
   "author": "DG65",
   "url": "https://github.com/DG65/NRGTibberGridRewards",
-  "version": "2.14.1",
-  "build": 81,
-  "date": 1796715130,
+  "version": "2.15.0",
+  "build": 82,
+  "date": 1798642463,
   "compatibility": {
     "version": "9.0"
   }

@@ -33,6 +33,8 @@ class IPSModule {
     public function ReadAttributeString($n) { global $S; return $S['attrs'][$n] ?? ''; }
     public function ReadAttributeInteger($n) { global $S; return $S['attrs'][$n] ?? 0; }
     public function ReadAttributeFloat($n) { global $S; return $S['attrs'][$n] ?? 0.0; }
+    public function WriteAttributeString($n, $v) { global $S; $S['attrs'][$n] = $v; }
+    public function WriteAttributeBoolean($n, $v) { global $S; $S['attrs'][$n] = $v; }
     public function Translate($t) { return $t; }
     public function SendDebug($a, $b, $c) {}
     public function SetTimerInterval($n, $ms) { global $S; $S['timers'][$n] = $ms; }

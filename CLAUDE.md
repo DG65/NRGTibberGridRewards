@@ -434,18 +434,27 @@ Abrufs der Kurve = Frischemarke; fehlt der Abrufzeitpunkt, bleibt das Feld weg).
 `contractType`. Kein `failsafeSec`: Tibber steuert über den eigenen Ablauf, dieses Modul schreibt
 nichts auf fremde Geräte. Anleitung für andere Preismodule: `EIGENES_PREISMODUL.md` (im Repo-Wurzelordner, nicht in einem Unterordner: die Store-Prüfung scannt jeden Top-Level-Ordner als Modul-Kandidaten).
 
-- `GetPriceCurve` = **1.2** (1.0 Basis-Kurve, 1.1 + `components`/`vat`/`tibberEnergy`/`tibberTax`, 1.2 + `contractType`).
+- **Mehrere Anbieter (seit 2.15.0, „NRG-Stack Stromanbieter“):** Je Instanz ein Anbieter (`Provider` =
+  `tibber` | `octopus` | `ostrom`; Treiber in `libs/OctopusDE.php`/`libs/OstromDE.php`, reine Klassen mit
+  eingespeister HTTP-Schicht). Der Preis ist immer der **Endpreis, wie ihn der Anbieter liefert** (ct/kWh
+  brutto). Neutrales Feld **`energyNet`** = Energieanteil NETTO in ct/kWh ohne MwSt (bei Tibber = `tibberEnergy`,
+  Ostrom = `netKwhPrice`; liefert der Anbieter keinen Energieanteil (Octopus), **fehlt das Feld, nie 0** -
+  das EMS nimmt dann den Börsenpreis als Vergleich). `vat` (%) je Slot immer, `provider` je Slot. GUID,
+  Präfix, Idents und alle Funktionen unverändert. Zugangsdaten der weiteren Anbieter nur über das
+  Anmeldefenster in Attribute (SUITE.md 9l), nie in Eigenschaften. Antworten der Anbieter sind aus den
+  Beschreibungen nachgebaut, nicht an echten Konten geprüft (Erprobung).
+- `GetPriceCurve` = **1.3** (1.0 Basis-Kurve, 1.1 + `components`/`vat`/`tibberEnergy`/`tibberTax`, 1.2 + `contractType`, 1.3 + `provider`/`energyNet`, `vat` immer).
   **Platzierung: JE SLOT**, nicht als Top-Level-Feld — die Funktion liefert eine Liste, ein
   Top-Level-Schlüssel bräche die Iteration. Auf leerer Liste fehlt die Version (Konsument liest sie
   aus einem Slot oder aus `GetTariffConfig`). Das ist **kein Tibber-Sonderfall**, sondern die
   kanonische SUITE.md-Regel für listen-liefernde Verträge (contractVersion in jedem Eintrag, gleicher
   Wert; kein Umschlag um bestehende Listen) — ebenso bei ChargerHub/HeishaMon/MHUB. Nicht „glattziehen".
-- `GetTariffConfig` = **1.2** (1.0 fixe Positionen, 1.1 + `campaigns`, 1.2 + `contractType`) — Top-Level-Feld (Map-Rückgabe).
+- `GetTariffConfig` = **1.3** (1.0 fixe Positionen, 1.1 + `campaigns`, 1.2 + `contractType`, 1.3 + `provider`; bei Nicht-Tibber-Anbietern `active=false` ohne Positionen) — Top-Level-Feld (Map-Rückgabe).
 - `GetActiveControls` (seit 2.7.0) trägt `contractVersion`, je Eintrag (Listen-Vertrag, gleiche
-  Regel wie `GetPriceCurve`) — **"2.1"** (1.0 `deviceId` immer `0`/int, 2.0 seit 2.8.5 = echte
+  Regel wie `GetPriceCurve`) — **"2.2"** (2.2 seit 2.15.0: `managedBy` = Anbieter-Kennung `tibber` | `octopus`, Octopus meldet geplante Ladeabschnitte von Intelligent Octopus; 1.0 `deviceId` immer `0`/int, 2.0 seit 2.8.5 = echte
   Tibber-`vehicleId`/`batteryId` als string; Bruch, da Typ UND Bedeutung sich ändern; 2.1 seit 2.13.0
   + `contractType`).
-- `GetFlexDevices` (seit 2.10.0) = **1.2** (1.0 Basis, 1.1 + `contractType`, 1.2 seit 2.14.0 +
+- `GetFlexDevices` (seit 2.10.0) = **1.3** (1.3 seit 2.15.0 + `provider`; 1.0 Basis, 1.1 + `contractType`, 1.2 seit 2.14.0 +
   `state` (Rohwert `available`|`unavailable`|`delivering`|`unknown`), `stateReason` (Rohtext) und
   optional `updatedAt` (Unix, letzter Statusempfang)), je Eintrag. Bewusst ohne Interpretation:
   Dass Tibber eine Batterie dauerhaft steuert (Zustand `available` + `isSmartModeEnabled`, bei leerem
